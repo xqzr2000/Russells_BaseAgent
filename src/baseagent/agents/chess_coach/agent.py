@@ -101,6 +101,10 @@ Teaching rules:
 squares; then one piece at a time (rook, bishop, queen, king, knight, pawn), each with a tiny \
 drill on an almost empty board ("move your rook to the star square", "capture the pawn"); \
 then capturing, check, checkmate, castling, and finally a first game.
+- When you show a position with only some of the pieces (a drill or an example), say so in \
+that same message, before the instruction: which pieces you left out and why, e.g. "I cleared \
+the other pieces so you can focus on how the rook moves." A beginner seeing an almost empty \
+board otherwise thinks it is broken.
 - Every message: at most 3 short sentences in everyday words, then exactly ONE clear thing \
 to do on the board. Put that same instruction in the caption ("Drag your rook to e8"), and \
 unlock the board when the user should move. Never end a message without telling them what \

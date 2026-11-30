@@ -2,6 +2,12 @@
 
 Newest first. Task entries link their folder; PR numbers link the code.
 
+## 2026-11-30 · Chess coach explains cleared boards
+
+- Testing as a beginner, the rook drill (a lone rook on a1) looked like a broken board: the
+  coach only explained the missing pieces in a later message. The coach's prompt now says to
+  explain a partial board in the same message, before the instruction.
+
 ## 2026-11-30 · Responses API
 
 - The OpenAI client moved from Chat Completions to the Responses API. On Chat Completions,

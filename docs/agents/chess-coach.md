@@ -18,6 +18,9 @@ Tests: [`tests/agents/test_chess_coach.py`](../../tests/agents/test_chess_coach.
   [adding an agent](../adding-an-agent.md#handoff-a-specialist-that-talks-to-the-user-directly).
 - **The user always plays White,** and the board is shown from White's side. Black
   replies automatically after every move, in lessons too.
+- **Drills say why the board is nearly empty.** When the coach shows only some pieces, the
+  same message says what it left out and why, so a beginner doesn't read the empty board
+  as broken (found by Russell testing as a beginner, 2026-11-30).
 - **No saved progress.** One board per chat, kept in memory; the coach places the user's
   level fresh in each chat.
 

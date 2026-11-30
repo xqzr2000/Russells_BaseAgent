@@ -536,3 +536,9 @@ def test_fake_model_lets_play_chess_from_the_main_chat(tmp_path):
         lesson = parse_sse(client.post(f"/api/sessions/{sid}/messages",
                                        json={"content": "Teach me how the knight moves"}).text)
         assert [e for e in lesson if e["type"] == "board"][-1]["board"]["dots"]
+
+
+def test_prompt_asks_the_coach_to_explain_a_partial_board():
+    from baseagent.agents.chess_coach.agent import SYSTEM_PROMPT
+
+    assert "only some of the pieces" in SYSTEM_PROMPT and "same message" in SYSTEM_PROMPT
