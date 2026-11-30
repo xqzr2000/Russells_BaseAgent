@@ -2,6 +2,21 @@
 
 Newest first. Task entries link their folder; PR numbers link the code.
 
+## 2026-11-30 · GPT-6 in the chat room
+
+- Settings offers GPT-6 Luna, GPT-6.2 Sol, and GPT-6.2 Astra using the same
+  segmented buttons as Local CPU and Colab T4. Saving a choice also sets the
+  default for new chats in that browser.
+- New chats default to Luna when an OpenAI key is configured and to `fake-echo`
+  without a key. Luna uses `reasoning_effort: none` for Chat Completions requests
+  with tools, so Jack and the specialists can still call their tools.
+
+## 2026-11-29 – 11-30 · Card classifier harness
+
+- The harness now retries empty replies, surfaces failed delegations, and checks the
+  percentages and filenames Jack reports. The next milestone is a confirming Colab T4 run.
+  [Task 01 results and harness changes](01-card-cnn/RESULTS.md)
+
 ## 2026-11-28 · New plan, reorganized repo
 
 - Plan reset: one Kaggle Playground competition, then DABStep as the flagship, Spider

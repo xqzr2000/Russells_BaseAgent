@@ -57,8 +57,6 @@ export default function App() {
   const [activeAgent, setActiveAgent] = useState<{ name: string; title: string } | null>(null); // after a handoff
   // The chat on screen. Late responses for another chat (after switching) are dropped.
   const shownSession = useRef<string | null>(null);
-  const [models, setModels] = useState<string[]>([]);
-  const [modelsError, setModelsError] = useState<string | null>(null);
   const [pendingSettings, setPendingSettings] = useState<Partial<AgentSettings>>(loadDefaults);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -84,22 +82,22 @@ export default function App() {
   const stickToBottom = useRef(true);
 
   const agent = agents.find((a) => a.name === agentName) ?? agents[0];
+  const chatDefaults = useMemo(() => {
+    const { model, ...defaults } = pendingSettings;
+    // Old browser defaults could name any model, including fake-echo. Keep a saved
+    // model only when the picker offers it and the server has a key.
+    if (model && config?.openai_key_configured && config.suggested_models.includes(model)) {
+      return pendingSettings;
+    }
+    return defaults;
+  }, [config, pendingSettings]);
   const settings = useMemo(
-    () => session?.settings ?? (agent ? { ...agent.default_settings, ...pendingSettings } : null),
-    [session?.settings, agent, pendingSettings],
+    () => session?.settings ?? (agent ? { ...agent.default_settings, ...chatDefaults } : null),
+    [session?.settings, agent, chatDefaults],
   );
   const turns = useMemo(() => buildTurns(events), [events]);
 
   const refreshSessions = useCallback(() => api.sessions().then(setSessions).catch(() => {}), []);
-  const loadModels = useCallback((refresh = false) => {
-    api
-      .models(refresh)
-      .then((r) => {
-        setModels(r.models);
-        setModelsError(r.error);
-      })
-      .catch((e) => setModelsError(String(e)));
-  }, []);
 
   // Load the server's config and agents, retrying until it answers: right after a
   // Codespace starts, the chat room is up a few seconds before the agent server.
@@ -117,7 +115,6 @@ export default function App() {
           const preferred = list.find((a) => a.name === cfg.default_agent) ?? list[0];
           if (preferred) setAgentName(preferred.name);
           refreshSessions();
-          loadModels();
         })
         .catch(() => {
           if (cancelled) return;
@@ -130,7 +127,7 @@ export default function App() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [loadModels, refreshSessions]);
+  }, [refreshSessions]);
 
   /** Is the agent server up, and is it still the run this page started with? */
   const checkServer = useCallback(async (): Promise<"up" | "down" | "restarted"> => {
@@ -335,7 +332,7 @@ export default function App() {
   const ensureSession = async (): Promise<SessionDetail> => {
     if (session) return session;
     if (!agent) throw new Error("No agent is available.");
-    const created = await api.createSession(agent.name, { ...pendingSettings });
+    const created = await api.createSession(agent.name, chatDefaults);
     showSession(created);
     return created;
   };
@@ -717,9 +714,6 @@ export default function App() {
         settings={settings}
         showNotebookCompute={agent?.name === "coordinator" || agent?.name === "data_science"}
         config={config}
-        models={models}
-        modelsError={modelsError}
-        onRefreshModels={() => loadModels(true)}
         onSave={saveSettings}
         onClose={() => setSettingsOpen(false)}
       />

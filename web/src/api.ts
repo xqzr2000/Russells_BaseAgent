@@ -32,8 +32,6 @@ export const api = {
   health: () => json<{ ok: boolean; boot_id: string }>("/api/health"),
   config: () => json<ServerConfig>("/api/config"),
   agents: () => json<AgentInfo[]>("/api/agents"),
-  models: (refresh = false) =>
-    json<{ models: string[]; error: string | null }>(`/api/models${refresh ? "?refresh=true" : ""}`),
   sessions: () => json<SessionSummary[]>("/api/sessions"),
   session: (id: string) => json<SessionDetail>(`/api/sessions/${id}`),
   createSession: (agent: string, settings: Partial<AgentSettings>) =>

@@ -552,7 +552,7 @@ pre.code { margin: 0 0 0.45rem; padding: 0.6rem; background: var(--sidebar); bor
 fieldset.field { min-width: 0; margin: 0; padding: 0; border: 0; }
 .field label, .field .label, .field legend { font-size: 0.875rem; font-weight: 650; }
 .field legend { padding: 0 0 0.35rem; }
-.field input[list], .field input[type="number"] {
+.field input[type="number"] {
   width: 100%;
   min-width: 0;
   padding: 0.45rem 0.55rem;
@@ -560,7 +560,6 @@ fieldset.field { min-width: 0; margin: 0; padding: 0; border: 0; }
   border-radius: var(--radius);
   background: var(--canvas);
 }
-.field input[list] { font-family: var(--mono); font-size: 0.875rem; }
 .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.65rem; }
 .row { display: flex; align-items: center; gap: 0.55rem; }
 .row input[type="range"] { flex: 1; accent-color: var(--accent); }
@@ -582,6 +581,7 @@ fieldset.field { min-width: 0; margin: 0; padding: 0; border: 0; }
 }
 .segmented input:checked + span { background: var(--accent-surface); color: var(--accent); }
 .segmented input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+.segmented input:disabled + span { cursor: default; opacity: 0.55; }
 
 .board-wrap { flex: none; max-height: 59dvh; overflow: auto; }
 .chess-panel {

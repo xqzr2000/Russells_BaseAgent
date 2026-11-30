@@ -2,6 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import type { AgentSettings, ServerConfig } from "../types";
 
+const MODEL_LABELS: Record<string, string> = {
+  "gpt-6-luna": "GPT-6 Luna",
+  "gpt-6.2-sol": "GPT-6.2 Sol",
+  "gpt-6.2-astra": "GPT-6.2 Astra",
+};
+
 const EFFORTS: { value: string | null; label: string }[] = [
   { value: null, label: "Default" },
   { value: "minimal", label: "Minimal" },
@@ -15,14 +21,11 @@ interface Props {
   settings: AgentSettings | null;
   showNotebookCompute: boolean;
   config: ServerConfig | null;
-  models: string[];
-  modelsError: string | null;
-  onRefreshModels: () => void;
   onSave: (settings: AgentSettings) => Promise<void>;
   onClose: () => void;
 }
 
-export function SettingsPanel({ open, settings, showNotebookCompute, config, models, modelsError, onRefreshModels, onSave, onClose }: Props) {
+export function SettingsPanel({ open, settings, showNotebookCompute, config, onSave, onClose }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState<AgentSettings | null>(settings);
   const [saving, setSaving] = useState(false);
@@ -41,18 +44,18 @@ export function SettingsPanel({ open, settings, showNotebookCompute, config, mod
 
   const set = <K extends keyof AgentSettings>(key: K, value: AgentSettings[K]) =>
     setDraft((current) => current && { ...current, [key]: value });
-  const options = Array.from(new Set([...models, ...(config?.suggested_models ?? [])]));
+  const models = config?.suggested_models ?? [];
+  const isLuna = draft?.model === "gpt-6-luna";
+  const isGpt62 = draft?.model === "gpt-6.2-sol" || draft?.model === "gpt-6.2-astra";
+  const effort = draft?.reasoning_effort;
+  const displayedEffort = isGpt62 && (effort === "none" || effort === "minimal") ? "low" : effort;
 
   const save = async () => {
     if (!draft) return;
-    if (!draft.model.trim()) {
-      setError("Enter a model name.");
-      return;
-    }
     setSaving(true);
     setError(null);
     try {
-      await onSave({ ...draft, model: draft.model.trim() });
+      await onSave(draft);
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -86,33 +89,29 @@ export function SettingsPanel({ open, settings, showNotebookCompute, config, mod
           <p className={`key-status ${config?.openai_key_configured ? "ok" : "missing"}`}>
             {config?.openai_key_configured
               ? `OpenAI key found (${config.base_url_host}).`
-              : "No OPENAI_API_KEY found. Add it as a Codespaces secret and rebuild, or use the fake-echo model to try things offline."}
+              : `New chats use the offline ${config?.fake_model ?? "fake-echo"} model. Add OPENAI_API_KEY as a Codespaces secret to enable GPT-6.`}
           </p>
 
-          <section className="field">
-            <label htmlFor="model">Model</label>
-            <div className="row">
-              <input
-                id="model"
-                list="model-options"
-                value={draft.model}
-                onChange={(e) => set("model", e.target.value)}
-                spellCheck={false}
-                autoComplete="off"
-              />
-              <button className="btn ghost" onClick={onRefreshModels} type="button">
-                Refresh list
-              </button>
-            </div>
-            <datalist id="model-options">
-              {options.map((m) => (
-                <option key={m} value={m} />
+          <fieldset className="field" disabled={saving || !config?.openai_key_configured}>
+            <legend>Model</legend>
+            <div className="segmented">
+              {models.map((model) => (
+                <label key={model}>
+                  <input
+                    type="radio"
+                    name="chat-model"
+                    value={model}
+                    checked={draft.model === model}
+                    onChange={() => set("model", model)}
+                  />
+                  <span>{MODEL_LABELS[model] ?? model}</span>
+                </label>
               ))}
-            </datalist>
-            <p className="hint">
-              {modelsError ?? `${models.length} models available from your account. Type any model id to use one not listed.`}
-            </p>
-          </section>
+            </div>
+            {config?.openai_key_configured && !models.includes(draft.model) && (
+              <p className="hint">Current model is <code>{draft.model}</code>.</p>
+            )}
+          </fieldset>
 
           {showNotebookCompute && (
             <fieldset className="field">
@@ -143,47 +142,52 @@ export function SettingsPanel({ open, settings, showNotebookCompute, config, mod
 
           <fieldset className="field">
             <legend>Reasoning effort</legend>
-            <div className="segmented">
-              {EFFORTS.map((effort) => (
-                <label key={effort.label}>
-                  <input
-                    type="radio"
-                    name="reasoning-effort"
-                    checked={draft.reasoning_effort === effort.value}
-                    onChange={() => set("reasoning_effort", effort.value)}
-                  />
-                  <span>{effort.label}</span>
-                </label>
-              ))}
-            </div>
-            <p className="hint">For models that support reasoning effort.</p>
-          </fieldset>
-
-          <section className="field">
-            <span className="label">Temperature</span>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={draft.temperature === null}
-                onChange={(e) => set("temperature", e.target.checked ? null : 0.7)}
-              />
-              Use the model's default
-            </label>
-            {draft.temperature !== null && (
-              <div className="row">
-                <input
-                  type="range"
-                  min={0}
-                  max={2}
-                  step={0.1}
-                  value={draft.temperature}
-                  onChange={(e) => set("temperature", Number(e.target.value))}
-                  aria-label="Temperature"
-                />
-                <span className="value">{draft.temperature.toFixed(1)}</span>
+            {isLuna ? (
+              <p className="hint">GPT-6 Luna uses reasoning effort “none” when chat tools are available.</p>
+            ) : (
+              <div className="segmented">
+                {EFFORTS.filter(({ value }) => !isGpt62 || value !== "minimal").map(({ value, label }) => (
+                  <label key={label}>
+                    <input
+                      type="radio"
+                      name="reasoning-effort"
+                      checked={displayedEffort === value}
+                      onChange={() => set("reasoning_effort", value)}
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
               </div>
             )}
-          </section>
+          </fieldset>
+
+          {!isGpt62 && (
+            <section className="field">
+              <span className="label">Temperature</span>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={draft.temperature === null}
+                  onChange={(e) => set("temperature", e.target.checked ? null : 0.7)}
+                />
+                Use the model's default
+              </label>
+              {draft.temperature !== null && (
+                <div className="row">
+                  <input
+                    type="range"
+                    min={0}
+                    max={2}
+                    step={0.1}
+                    value={draft.temperature}
+                    onChange={(e) => set("temperature", Number(e.target.value))}
+                    aria-label="Temperature"
+                  />
+                  <span className="value">{draft.temperature.toFixed(1)}</span>
+                </div>
+              )}
+            </section>
+          )}
 
           <div className="field-grid">
             <section className="field">

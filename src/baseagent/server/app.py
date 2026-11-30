@@ -42,7 +42,7 @@ from baseagent.agents import discover
 from baseagent.agents.chess_coach.game import ChessError, ChessSession
 from baseagent.agents.chess_coach.engine import engine
 from baseagent.core.events import event_to_dict
-from baseagent.core.llm import FAKE_MODEL, LLMClient, RoutingLLM
+from baseagent.core.llm import FAKE_MODEL, GPT_6_LUNA, GPT_62_ASTRA, GPT_62_SOL, LLMClient, RoutingLLM
 from baseagent.server.sessions import Session, SessionManager
 from baseagent.core.workspace import DATA_DIR, Workspace
 
@@ -59,7 +59,7 @@ MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 _EXCLUDE = ("audio", "realtime", "tts", "transcribe", "image", "embedding", "moderation",
             "dall-e", "whisper", "search", "instruct", "codex", "computer-use", "deep-research")
 _CHAT_PREFIXES = ("gpt-", "o1", "o3", "o4", "chatgpt-")
-SUGGESTED_MODELS = ["gpt-5-mini", "gpt-5", "gpt-5-nano", "gpt-4.1", "gpt-4.1-mini", "o4-mini"]
+SUGGESTED_MODELS = [GPT_6_LUNA, GPT_62_SOL, GPT_62_ASTRA]
 
 
 class CreateSession(BaseModel):
@@ -101,7 +101,7 @@ def default_model() -> str:
     """The model for new chats: OPENAI_MODEL, but the offline model if there is no key."""
     if not os.environ.get("OPENAI_API_KEY"):
         return FAKE_MODEL
-    return os.environ.get("OPENAI_MODEL") or "gpt-5-mini"
+    return os.environ.get("OPENAI_MODEL") or GPT_6_LUNA
 
 
 def create_app(llm: LLMClient | None = None, log_dir: Path | None = None,
