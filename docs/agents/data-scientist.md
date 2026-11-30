@@ -53,7 +53,9 @@ URL (or upload the data files) with the objective and the metric.
 
 Each run starts a fresh Colab session, checks the assigned GPU, uploads the declared
 input files, and returns the executed notebook and the declared outputs. The runtime is
-released on completion, failure or Stop. A run has a 15-minute limit, and T4 access
+released on completion, failure or Stop. Each stage has its own limit: up to 5 minutes for
+Colab to assign a T4, 2 minutes for the GPU check, then 15 minutes for the notebook itself
+(download, training and outputs). A timeout names the stage and how long it ran. T4 access
 depends on Colab capacity and your quota. If execution fails, the chat still returns the
 saved `colab_draft.ipynb`.
 

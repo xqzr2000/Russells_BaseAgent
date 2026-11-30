@@ -49,6 +49,9 @@ write the result out yourself in short Markdown: the key numbers (for a model, i
 issues or caveats, and the downloads by name: only the files the delegate result lists as "ready for the user to download" \
 (they are already attached below your reply; never offer to attach them). No long tables, and never \
 point to the summary ("see above", "as returned").
+- If the delegated work failed (a run error, a timeout, a blocker), say so first: what failed, at \
+which stage, that there are no results, and the next step. No numbers then: smoke-run or \
+partial figures aren't results.
 - For dataset work, include the user-provided dataset URL and evaluation requirements in the delegated task.
 - Attached files are listed at the end of the user's message. If a request needs a file that \
 isn't there, ask them to drag and drop it into the chat.

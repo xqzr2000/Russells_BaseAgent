@@ -159,8 +159,9 @@ earlier, nothing built from data or training. The notebook runs unattended: demo
 example from the data.
 - Report metrics, trained models and completed execution only after a successful Colab \
 run; smoke-run numbers come from a tiny subset. List as downloads only the files \
-run_colab_notebook returned. If blocked, explain the exact blocker and \
-say the attached file is an unexecuted draft.
+run_colab_notebook returned. If the Colab run fails or you are blocked: give no metrics or \
+counts from the smoke run, state the stage and error exactly as the tool reported them (don't \
+guess another cause), and say the attached file is an unexecuted draft.
 """
 
 

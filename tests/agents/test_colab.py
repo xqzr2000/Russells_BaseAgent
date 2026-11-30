@@ -17,7 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from baseagent import AgentSettings, ScriptedLLM
-from baseagent.agents.data_science import probe
+from baseagent.agents.data_science import colab, probe
 from baseagent.agents.data_science.colab import (
     fingerprint,
     run_colab_notebook,
@@ -46,8 +46,12 @@ with ROOT.joinpath("calls").open("a") as log:
     log.write(json.dumps([command, name, *args]) + "\\n")
 if command == "new":
     assert args == ["--gpu", "T4"]
+    if mode == "slow_start":
+        time.sleep(60)
 elif command == "exec" and args[1] == "verify.py":
     assert "nvidia-smi" in Path(args[1]).read_text()
+    if mode == "slow_gpu":
+        time.sleep(60)
     print("BASEAGENT_GPU=" + ("NVIDIA L4" if mode == "wrong_gpu" else "Tesla T4"))
 elif command == "upload":
     assert args[1] == "/content/data/train.csv" and Path(args[0]).read_text() == "x,y\\n1,0\\n2,1\\n"
@@ -284,6 +288,44 @@ async def test_stopping_colab_notebook_releases_runtime(fake_colab, tmp_path):
     assert draft.is_file()
     assert not list(draft.parent.parent.glob("baseagent-*"))
 
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode, limit, message, last", [
+    # Card-CNN run 3: the whole 15 minutes went to a runtime that never became ready.
+    ("slow_start", "START_TIMEOUT", r"didn't assign a T4 runtime within [\d.]+ minutes \(\d+ s\), so the notebook never ran", "new"),
+    ("slow_gpu", "PREFLIGHT_TIMEOUT", r"assigned but didn't answer the GPU check .* so the notebook never ran", "exec"),
+    ("hold", "JOB_TIMEOUT", r"notebook ran past the [\d.]+-minute limit on Colab \(\d+ s after it started", "exec"),
+])
+async def test_each_colab_stage_has_its_own_limit(fake_colab, tmp_path, monkeypatch, mode, limit, message, last):
+    (fake_colab / "mode").write_text(mode)
+    monkeypatch.setattr(colab, limit, 0.5)
+    ctx = tool_context(tmp_path)
+    stage_draft(ctx)
+    progress = []
+
+    async def emit(event):
+        progress.append(event.message)
+
+    ctx.agent.emit = emit
+    with pytest.raises(ToolError, match=message):
+        await run_colab_notebook.handler(**ARGUMENTS, ctx=ctx)
+    actions = [action[0] for action in calls(fake_colab)]
+    assert actions[-2:] == [last, "stop"]  # stopped in that stage, then released
+    stages = ["Starting a Colab T4 runtime", "Checking the GPU"]
+    assert progress[:2] == stages[:1 if mode == "slow_start" else 2]
+
+
+@pytest.mark.asyncio
+async def test_declaring_analysis_ipynb_as_an_output_is_harmless(fake_colab, tmp_path):
+    """Card-CNN runs 1 and 3 lost a step to "analysis.ipynb is reserved"."""
+    ctx = tool_context(tmp_path)
+    smoke_draft(ctx, '(OUTPUT_DIR / "model.txt").write_text("weights")')
+    result = await smoke_test_notebook.handler(inputs=["data/train.csv"], outputs=["analysis.ipynb", "model.txt"],
+                                               ctx=ctx)
+    assert "Smoke run passed" in result.content
+    assert ctx.state["colab_draft"].smoke_passed == fingerprint(ctx.state["colab_draft"], ["data/train.csv"],
+                                                                ["model.txt"])
 
 
 def test_draft_cells_can_be_replaced_without_running_colab(fake_colab, tmp_path):
