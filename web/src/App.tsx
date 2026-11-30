@@ -23,6 +23,8 @@ import type {
 
 const DEFAULTS_KEY = "baseagent.defaultSettings";
 const UPLOAD_ACCEPT = ".csv,.tsv,.txt,.json,.xlsx,.xls,.parquet";
+// How often a chat is refreshed while it follows a turn whose stream dropped.
+const FOLLOW_INTERVAL_MS = 3000;
 
 const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
 
@@ -60,6 +62,8 @@ export default function App() {
   const [pendingSettings, setPendingSettings] = useState<Partial<AgentSettings>>(loadDefaults);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  // The stream for a running turn dropped; the chat is refreshed from the server until it ends.
+  const [reconnecting, setReconnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The agent server's id for this run (from /api/health). A different id means it
   // restarted, e.g. after the Codespace was stopped and resumed, and the chats it kept
@@ -266,11 +270,49 @@ export default function App() {
       setError(null);
       if (sidebarOpen) closeSidebar();
       stickToBottom.current = true;
+      if (detail.busy) setTimeout(() => followRunningTurn(id), 0); // e.g. after a page reload
     } catch (e) {
       if (sidebarOpen) closeSidebar();
       if (!(await handledServerLoss(e))) setError(e instanceof Error ? e.message : String(e));
     } finally {
       setChangingSession(false);
+    }
+  };
+
+  /** Refresh a chat from the server every few seconds while its turn is still running. */
+  const followRunningTurn = async (id: string) => {
+    setBusy(true);
+    setReconnecting(true);
+    try {
+      for (;;) {
+        let detail: SessionDetail | null = null;
+        try {
+          detail = await api.session(id);
+        } catch (e) {
+          const state = await checkServer();
+          if (state === "restarted" || (e instanceof Error && e.message.includes("No session"))) {
+            onRestart.current(); // the server restarted: the chat is gone
+            return;
+          }
+          if (state === "up") throw e; // a real error, not a lost connection
+          // "down": keep waiting; the server-down notice is already shown
+        }
+        if (shownSession.current !== id) return; // the user switched chats
+        if (detail) {
+          setEvents(detail.events);
+          if (!detail.busy) {
+            showSession(detail);
+            return;
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, FOLLOW_INTERVAL_MS));
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setReconnecting(false);
+      setBusy(false);
+      refreshSessions();
     }
   };
 
@@ -326,9 +368,12 @@ export default function App() {
     setDraft("");
     setAttachments([]);
     stickToBottom.current = true;
+    let sentId: string | null = null;
+    let follow = false;
     try {
       const current = await ensureSession();
       const id = current.id;
+      sentId = id;
       await streamTurn(id, content, pending.map((a) => a.path), (event) => {
         setEvents((prev) => [...prev, event]);
         if (event.type === "board") setBoard(event.board);
@@ -338,19 +383,38 @@ export default function App() {
           setActiveAgent({ name: event.to_agent, title: event.title });
         }
       });
-      const detail = await api.session(id);
-      if (shownSession.current === id) {
-        showSession(detail);
-        setEvents(detail.events);
+      follow = await stillRunning(id);
+      if (!follow) {
+        const detail = await api.session(id);
+        if (shownSession.current === id) {
+          showSession(detail);
+          setEvents(detail.events);
+        }
       }
     } catch (e) {
-      setDraft((d) => d || content);
-      if (await handledServerLoss(e)) return; // the old chat (and its uploads) is gone
-      setError(e instanceof Error ? e.message : String(e));
-      setAttachments((a) => (a.length ? a : pending));
+      // The stream broke. If the server is still running this turn, follow it instead.
+      follow = sentId !== null && (await stillRunning(sentId));
+      if (!follow) {
+        setDraft((d) => d || content);
+        if (await handledServerLoss(e)) return; // the old chat (and its uploads) is gone
+        setError(e instanceof Error ? e.message : String(e));
+        setAttachments((a) => (a.length ? a : pending));
+      }
     } finally {
-      setBusy(false);
-      refreshSessions();
+      if (follow && sentId) followRunningTurn(sentId);
+      else {
+        setBusy(false);
+        refreshSessions();
+      }
+    }
+  };
+
+  /** Whether the server still has a turn running in this chat (after the stream ended). */
+  const stillRunning = async (id: string): Promise<boolean> => {
+    try {
+      return (await api.session(id)).busy && shownSession.current === id;
+    } catch {
+      return false;
     }
   };
 
@@ -513,6 +577,12 @@ export default function App() {
             <div className="conversation" ref={scroller} onScroll={onScroll} aria-label="Conversation" tabIndex={0}>
               <div className="column">
                 {busy && turns.length === 0 && <p className="muted" role="status">Waiting for the agent…</p>}
+                {reconnecting && (
+                  <p className="muted" role="status">
+                    Still working… reconnecting. The connection dropped, but the agent keeps going; this chat
+                    refreshes every few seconds until it's done.
+                  </p>
+                )}
                 {turns.map((turn, i) => (
                   <TurnView
                     key={turn.index}

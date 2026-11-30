@@ -354,8 +354,9 @@ def create_app(llm: LLMClient | None = None, log_dir: Path | None = None,
                     data = json.dumps(event_to_dict(item), ensure_ascii=False)
                     yield f"event: {item.type}\ndata: {data}\n\n"
             finally:
-                if not task.done():  # the browser went away: stop spending tokens
-                    task.cancel()
+                # A dropped connection (a backgrounded tab, a lost port-forward) doesn't stop the
+                # turn: it keeps running and recording events, and the UI follows it by polling the
+                # session. Only POST /stop cancels a turn.
                 session.updated = time.time()
 
         return StreamingResponse(stream(), media_type="text/event-stream", headers={
