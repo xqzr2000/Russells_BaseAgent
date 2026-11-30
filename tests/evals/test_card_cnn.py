@@ -33,12 +33,17 @@ def predict(path, labels=OUTPUT_DIR / LABELS):
 print(predict(example_path))'''
 
 
+REPORT = ("Test exact-card accuracy 95% CI: [0.857, 0.931], n=260\n"
+          "Wrong test cards: 26 | right rank, wrong suit: 6 | wrong rank, right suit: 18 | both wrong: 2")
+
+
 def stream(text: str):
     return nbformat.v4.new_output("stream", name="stdout", text=text + "\n")
 
 
 def build(tmp_path: Path, metrics="test exact-card 0.900 | rank 0.950 | suit 0.920 | n=260",
-          predict=PREDICT, extra_code: str = "", error: bool = False) -> tuple[Path, Path, Path]:
+          predict=PREDICT, extra_code: str = "", error: bool = False,
+          report=REPORT) -> tuple[Path, Path, Path]:
     cells = [nbformat.v4.new_markdown_cell("# Card CNN\n\nExecuted on Google Colab using Tesla T4.")]
     for source in (SETUP_CODE, HARNESS):
         cells.append(nbformat.v4.new_code_cell(source, execution_count=len(cells)))
@@ -46,6 +51,7 @@ def build(tmp_path: Path, metrics="test exact-card 0.900 | rank 0.950 | suit 0.9
         ("cards = load()\nprint(jokers)" + extra_code, "jokers excluded per split: {'train': 115, 'valid': 5, 'test': 5}"),
         ("print(sizes)", "{'test': 260, 'train': 7509, 'valid': 260}"),
         ("print(scores)", metrics),
+        ("print(report)", report),
         (predict, "('queen of hearts', 0.5)"),
     ]
     for number, (source, text) in enumerate(authored, start=1):
@@ -111,7 +117,7 @@ def test_resplitting_and_errors_are_reported(tmp_path):
 def test_the_command_line_exit_code(tmp_path, capsys):
     notebook, out, image = build(tmp_path)
     assert card_cnn.main([str(notebook), "--image", str(image)]) == 0
-    assert "9/9 passed" in capsys.readouterr().out
+    assert "11/11 passed" in capsys.readouterr().out
     (out / "card_cnn.pt").unlink()
     assert card_cnn.main([str(notebook), "--image", str(image)]) == 1
 
@@ -221,3 +227,28 @@ def test_validation_lines_after_a_test_line_are_not_test_results():
 def test_a_def_whose_default_needs_training_state_is_left_out():
     chunks = card_cnn.definitions(["model = train()\ndef f(m=model):\n    return m\ndef g():\n    return 1"], set())
     assert "def g" in chunks[0] and "def f" not in chunks[0]
+
+
+def test_skill_outputs_are_required(tmp_path):
+    """Round 3: run 2 printed neither the mistake breakdown nor an interval."""
+    notebook, out, image = build(tmp_path, report="Saved test_predictions.csv")
+    results = {r.name: r for r in card_cnn.grade_notebook(notebook, out, image).results}
+    assert results["mistakes"].status == "FAIL" and results["interval"].status == "FAIL"
+
+
+@pytest.mark.parametrize("line", [
+    "Test exact accuracy: 0.931 \u00b1 0.031",
+    "test exact 93.1% [90.0%, 95.6%]",
+    "Exact-card accuracy 95% CI: 0.89 to 0.96",
+    "Wilson interval for test accuracy: (0.893, 0.957)",
+])
+def test_interval_forms(line):
+    grade = card_cnn.Grade()
+    card_cnn.check_skill_outputs(line + "\nwrong rank: 3, wrong suit: 2", grade)
+    assert [r.status for r in grade.results] == ["PASS", "PASS"], line
+
+
+def test_an_epoch_range_is_not_an_interval():
+    grade = card_cnn.Grade()
+    card_cnn.check_skill_outputs("epochs (1-70) done\nloss 0.3", grade)
+    assert {r.name: r.status for r in grade.results}["interval"] == "FAIL"

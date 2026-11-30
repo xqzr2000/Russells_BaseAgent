@@ -36,6 +36,9 @@ next lever for this task; the harness is.
 
 ## Still open (round 3)
 
+In review: fix 4 in [#25](https://github.com/xqzr2000/Russells_BaseAgent/pull/25), fixes 1–3 in
+[#26](https://github.com/xqzr2000/Russells_BaseAgent/pull/26). Run 3 follows.
+
 1. Files written to `OUTPUT_DIR` but not declared as outputs never came back, and Jack
    still listed them as downloads. The harness should report the difference.
 2. Skills' "Outputs" sections were ignored: no mistake breakdown, no interval on the test

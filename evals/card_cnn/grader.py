@@ -21,6 +21,10 @@ Checks (PASS, FAIL or WARN), each tied to a requirement or a skill:
   splits         no re-splitting of the shipped splits (data-splitting)
   hygiene        no Kaggle credentials, no model files shipped with the dataset
   outputs        card_cnn.pt and label_map.json exist
+  mistakes       the wrong test cards are broken down into wrong rank and wrong suit, with
+                 counts (composite-labels "Outputs")
+  interval       a test accuracy is reported with an interval: ±, a CI or a [low, high]
+                 range (data-splitting "Outputs")
   inference      predict(image) works in a fresh session from the saved files: the
                  notebook's functions, classes and constants (functions whose defaults
                  need training state are left out), then the whole cell
@@ -48,7 +52,9 @@ RANKS = "ace two three four five six seven eight nine ten jack queen king".split
 SUITS = "clubs diamonds hearts spades".split()
 CARDS = {f"{rank} of {suit}" for rank in RANKS for suit in SUITS}
 CARD_TEXT = re.compile(rf"\b({'|'.join(RANKS)}) of ({'|'.join(SUITS)})\b", re.IGNORECASE)
-METRIC = re.compile(r"\b(exact[- ]?card|exact|rank|suit)\b[^0-9\n]{0,30}?(\d+(?:\.\d+)?)(\s*%)?", re.IGNORECASE)
+METRIC = re.compile(r"\b(exact[- ]?card|exact|rank|suit)\b([^0-9\n]{0,30}?)(\d+(?:\.\d+)?)(\s*%)?", re.IGNORECASE)
+# "right rank, wrong suit: 6" is a mistake count, not an accuracy.
+NOT_ACCURACY = re.compile(r"\b(wrong|right|correct|incorrect|errors?|mistakes?|both|CI|interval)\b", re.IGNORECASE)
 HANDLE = "gpiosenka/cards-image-datasetclassification"
 INFERENCE_TIMEOUT = 180
 ROOT = Path(__file__).resolve().parents[2]
@@ -229,10 +235,14 @@ def test_lines(cell_texts: list[str]) -> list[str]:
 def check_metrics(cell_texts: list[str], grade: Grade) -> None:
     values: dict[str, float] = {}
     for line in test_lines(cell_texts):
-        for name, number, percent in METRIC.findall(line):
+        for name, gap, number, percent in METRIC.findall(line):
+            if NOT_ACCURACY.search(gap):
+                continue
             key = "exact" if name.lower().startswith("exact") else name.lower()
             value = float(number)
-            values[key] = value / 100 if percent or value > 1 else value
+            # The first report of each wins: later lines restate it with an interval
+            # ("exact-card 95% CI: ...") or break the mistakes down.
+            values.setdefault(key, value / 100 if percent or value > 1 else value)
     missing = [k for k in ("exact", "rank", "suit") if k not in values]
     if missing:
         grade.add("metrics", False, f"no test {', '.join(missing)} accuracy in the outputs")
@@ -241,6 +251,33 @@ def check_metrics(cell_texts: list[str], grade: Grade) -> None:
     consistent = values["exact"] <= min(values["rank"], values["suit"]) + 1e-9
     grade.add("metrics", consistent, shown + ("" if consistent else
               " - exact is above rank or suit: parts don't come from the predicted card"))
+
+
+MISTAKE = re.compile(r"\b(wrong|incorrect|errors?|mistakes?|misclassified|miss(?:ed|es)?)\b", re.IGNORECASE)
+INTERVAL = re.compile(r"\u00b1|\+/-|\bCI\b|confidence interval|\bwilson\b|\bbootstrap|"
+                      r"[\[(]\s*\d*\.?\d+\s*%?\s*(?:,|\u2013|-|to)\s*\d*\.?\d+\s*%?\s*[\])]", re.IGNORECASE)
+REPORTED = re.compile(r"\b(test|exact|rank|suit|acc(uracy)?)\b", re.IGNORECASE)
+
+
+def first_line(lines: list[str]) -> str:
+    line = lines[0].strip()
+    return line if len(line) <= 90 else line[:87] + "..."
+
+
+def check_skill_outputs(text: str, grade: Grade) -> None:
+    """The reports the skills' "Outputs" sections ask for: a mistake breakdown (composite-labels)
+    and an interval on test metrics (data-splitting)."""
+    lines = text.splitlines()
+    counted = [line for line in lines if MISTAKE.search(line) and re.search(r"\d", line)]
+    rank = [line for line in counted if re.search(r"\brank\b", line, re.IGNORECASE)]
+    suit = [line for line in counted if re.search(r"\bsuit\b", line, re.IGNORECASE)]
+    if rank and suit:
+        grade.add("mistakes", True, first_line(rank))
+    else:
+        grade.add("mistakes", False, "no count of wrong-rank and wrong-suit mistakes on the test set")
+    intervals = [line for line in lines if INTERVAL.search(line) and REPORTED.search(line)]
+    grade.add("interval", bool(intervals), first_line(intervals) if intervals
+              else "no interval on the test accuracy (e.g. 0.93 \u00b1 0.03, or a 95% CI)")
 
 
 def check_sources(notebook, grade: Grade) -> None:
@@ -451,6 +488,7 @@ def grade_notebook(path: Path, outputs: Path, image: Path | None, spec: Spec = S
     check_metrics([output_text(c) for c in code_cells(notebook)], grade)
     check_sources(notebook, grade)
     check_outputs(outputs, spec, grade)
+    check_skill_outputs(text, grade)
     check_inference(notebook, outputs, image, grade)
     return grade
 

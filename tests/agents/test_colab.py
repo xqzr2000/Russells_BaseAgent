@@ -504,6 +504,26 @@ async def test_smoke_run_requires_every_declared_output(fake_colab, tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_smoke_run_refuses_files_that_would_not_come_back(fake_colab, tmp_path):
+    """Card-CNN run 2: predictions and grids went to OUTPUT_DIR undeclared and never came back."""
+    ctx = tool_context(tmp_path)
+    draft = smoke_draft(ctx, '(OUTPUT_DIR / "model.txt").write_text("weights")\n'
+                             '(OUTPUT_DIR / "test_predictions.csv").write_text("path,card")\n'
+                             '(OUTPUT_DIR / "cache").mkdir()\n(OUTPUT_DIR / "cache" / "x.pt").write_text("t")')
+    with pytest.raises(ToolError, match=r"aren't declared outputs.*cache/x\.pt, test_predictions\.csv"):
+        await smoke_test_notebook.handler(**SMOKE_ARGUMENTS, ctx=ctx)
+    assert draft.smoke_passed is None  # Colab stays locked
+
+    cache = tmp_path / "tmp-cache"
+    save_colab_cell.handler(1, '(OUTPUT_DIR / "model.txt").write_text("weights")\n'
+                               '(OUTPUT_DIR / "test_predictions.csv").write_text("path,card")\n'
+                               f'Path({str(cache)!r}).mkdir(exist_ok=True)', note="## Step 1", ctx=ctx)
+    result = await smoke_test_notebook.handler(
+        inputs=SMOKE_ARGUMENTS["inputs"], outputs=["model.txt", "test_predictions.csv"], ctx=ctx)
+    assert "Smoke run passed" in result.content
+
+
+@pytest.mark.asyncio
 async def test_smoke_run_reuses_the_inspected_kaggle_copy(fake_colab, tmp_path, monkeypatch):
     root = card_like_dataset(tmp_path / "cards")
     monkeypatch.setattr(probe, "download_dataset", lambda handle: root)
