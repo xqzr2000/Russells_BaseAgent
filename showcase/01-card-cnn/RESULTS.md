@@ -3,6 +3,10 @@
 Status: **in progress.** The round 6 harness fixes have merged. A confirming Colab T4
 run is pending.
 
+Runs 1–6 used gpt-5-mini on Chat Completions. Since 2026-11-30 the default is GPT-6 Luna
+on the Responses API. Run the confirming run with `OPENAI_MODEL=gpt-5-mini` to test only
+the harness fixes, or record that the model changed too.
+
 ## Runs
 
 | Test set (260 cards) | Run 1 (2026-11-25) | Run 2 (2026-11-26) |

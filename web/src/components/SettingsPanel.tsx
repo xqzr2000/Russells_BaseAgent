@@ -8,9 +8,10 @@ const MODEL_LABELS: Record<string, string> = {
   "gpt-6.2-astra": "GPT-6.2 Astra",
 };
 
+// GPT-6 Luna also takes "none"; GPT-6.2 Sol and Astra reject it. No GPT-6 model takes "minimal".
 const EFFORTS: { value: string | null; label: string }[] = [
   { value: null, label: "Default" },
-  { value: "minimal", label: "Minimal" },
+  { value: "none", label: "None" },
   { value: "low", label: "Low" },
   { value: "medium", label: "Medium" },
   { value: "high", label: "High" },
@@ -45,10 +46,10 @@ export function SettingsPanel({ open, settings, showNotebookCompute, config, onS
   const set = <K extends keyof AgentSettings>(key: K, value: AgentSettings[K]) =>
     setDraft((current) => current && { ...current, [key]: value });
   const models = config?.suggested_models ?? [];
-  const isLuna = draft?.model === "gpt-6-luna";
   const isGpt62 = draft?.model === "gpt-6.2-sol" || draft?.model === "gpt-6.2-astra";
   const effort = draft?.reasoning_effort;
-  const displayedEffort = isGpt62 && (effort === "none" || effort === "minimal") ? "low" : effort;
+  // Shown as the server will send it (see reasoning_effort_for in core/llm.py).
+  const displayedEffort = effort === "minimal" || (isGpt62 && effort === "none") ? "low" : effort;
 
   const save = async () => {
     if (!draft) return;
@@ -142,23 +143,20 @@ export function SettingsPanel({ open, settings, showNotebookCompute, config, onS
 
           <fieldset className="field">
             <legend>Reasoning effort</legend>
-            {isLuna ? (
-              <p className="hint">GPT-6 Luna uses reasoning effort “none” when chat tools are available.</p>
-            ) : (
-              <div className="segmented">
-                {EFFORTS.filter(({ value }) => !isGpt62 || value !== "minimal").map(({ value, label }) => (
-                  <label key={label}>
-                    <input
-                      type="radio"
-                      name="reasoning-effort"
-                      checked={displayedEffort === value}
-                      onChange={() => set("reasoning_effort", value)}
-                    />
-                    <span>{label}</span>
-                  </label>
-                ))}
-              </div>
-            )}
+            <div className="segmented">
+              {EFFORTS.filter(({ value }) => !isGpt62 || value !== "none").map(({ value, label }) => (
+                <label key={label}>
+                  <input
+                    type="radio"
+                    name="reasoning-effort"
+                    checked={displayedEffort === value}
+                    onChange={() => set("reasoning_effort", value)}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+            <p className="hint">Default leaves it to the model. Agents keep reasoning between tool calls.</p>
           </fieldset>
 
           {!isGpt62 && (

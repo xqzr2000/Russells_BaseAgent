@@ -1,4 +1,4 @@
-"""Model clients: one interface, a real OpenAI implementation, and fakes.
+"""Model clients: one interface, a real OpenAI (Responses API) implementation, and fakes.
 
 The agent only depends on ``LLMClient``. That keeps the loop testable offline
 (``ScriptedLLM``) and gives the UI a no-key demo model (``FakeLLM``).
@@ -23,23 +23,25 @@ FAKE_MODEL = "fake-echo"
 GPT_6_LUNA = "gpt-6-luna"
 GPT_62_SOL = "gpt-6.2-sol"
 GPT_62_ASTRA = "gpt-6.2-astra"
+GPT_62_MODELS = (GPT_62_SOL, GPT_62_ASTRA)
 
 # Parameters some models reject. When the API refuses one, the client drops it,
-# remembers that for this model, and retries, so switching between e.g.
-# gpt-4.1 (temperature, no reasoning_effort) and gpt-5 (the reverse) just works.
-DROPPABLE_PARAMS = ("temperature", "reasoning_effort", "stream_options", "top_p")
+# remembers that for this model, and retries (with a warning in the chat).
+DROPPABLE_PARAMS = ("temperature", "reasoning", "top_p", "include")
 
 
 class ModelSettings(BaseModel):
     model: str = GPT_6_LUNA
-    reasoning_effort: str | None = None  # supported values depend on the model
+    reasoning_effort: str | None = None  # None = the model's default; values depend on the model
     temperature: float | None = None
-    max_output_tokens: int = 4096
+    # Reasoning tokens count toward this limit, so it is set well above a typical reply.
+    max_output_tokens: int = 16_000
 
 
 @dataclass
 class LLMResponse:
-    message: dict[str, Any]  # {"role": "assistant", "content": str, "tool_calls"?: [...]}
+    # {"role": "assistant", "content": str, "tool_calls"?: [...], "response_items"?: [...]}
+    message: dict[str, Any]
     usage: Usage = field(default_factory=Usage)
     warnings: list[str] = field(default_factory=list)
     finish_reason: str | None = None  # "length" when the output limit cut the reply off
@@ -54,26 +56,147 @@ class LLMClient(Protocol):
         on_text: TextCallback | None = None,
     ) -> LLMResponse: ...
 
-    async def list_models(self) -> list[str]: ...
-
 
 def _usage_from(raw: Any) -> Usage:
+    """Token usage from a Responses ``usage`` object (or a plain dict of one)."""
     if raw is None:
         return Usage()
     data = raw.model_dump() if hasattr(raw, "model_dump") else dict(raw)
-    prompt_details = data.get("prompt_tokens_details") or {}
-    completion_details = data.get("completion_tokens_details") or {}
+    input_details = data.get("input_tokens_details") or {}
+    output_details = data.get("output_tokens_details") or {}
     return Usage(
-        prompt_tokens=data.get("prompt_tokens") or 0,
-        completion_tokens=data.get("completion_tokens") or 0,
+        prompt_tokens=data.get("input_tokens") or 0,
+        completion_tokens=data.get("output_tokens") or 0,
         total_tokens=data.get("total_tokens") or 0,
-        cached_tokens=prompt_details.get("cached_tokens") or 0,
-        reasoning_tokens=completion_details.get("reasoning_tokens") or 0,
+        cached_tokens=input_details.get("cached_tokens") or 0,
+        reasoning_tokens=output_details.get("reasoning_tokens") or 0,
     )
 
 
+def reasoning_effort_for(model: str, effort: str | None) -> str | None:
+    """The effort to send: values a GPT-6 model rejects become the nearest one it takes."""
+    if model == GPT_6_LUNA and effort == "minimal":
+        return "low"  # Luna takes none, low, medium, high, xhigh and max
+    if model in GPT_62_MODELS and effort in ("none", "minimal"):
+        return "low"  # GPT-6.2 Sol and Astra reject "none"
+    return effort
+
+
+# ---------------------------------------------------------------- translation
+#
+# The agent keeps its history in the chat format (``role``/``tool_calls``/``tool``
+# messages), which memory, compaction, the fakes and the logs all understand. The
+# client translates at the boundary. An assistant message from this client also
+# carries ``response_items``: its output items, ready to send back as input, so
+# reasoning carries over between the steps of a turn (``store`` is off, so the
+# reasoning travels as ``encrypted_content``).
+
+
+def _text(content: Any) -> str:
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):  # chat-style content parts
+        return "".join(p.get("text", "") for p in content if isinstance(p, dict)) or json.dumps(content)
+    return json.dumps(content)
+
+
+def to_responses_tools(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    """Chat-format function schemas to Responses function tools (non-strict, as before)."""
+    if not tools:
+        return None
+    converted = []
+    for t in tools:
+        fn = t.get("function") if t.get("type") == "function" else None
+        if fn is None:
+            converted.append(t)
+            continue
+        converted.append({
+            "type": "function",
+            "name": fn["name"],
+            "description": fn.get("description") or "",
+            "parameters": fn.get("parameters") or {"type": "object", "properties": {}},
+            # Responses makes tools strict by default; our schemas have optional arguments.
+            "strict": fn.get("strict", False),
+        })
+    return converted
+
+
+def _replay_items(message: dict[str, Any], model: str) -> list[dict[str, Any]]:
+    items = list(message["response_items"])
+    if message.get("response_model") != model:
+        # Encrypted reasoning only makes sense to the model that wrote it.
+        items = [i for i in items if i.get("type") != "reasoning"]
+    if all(i.get("type") == "reasoning" for i in items):
+        return []  # a reasoning item must be followed by the item it produced
+    return items
+
+
+def to_responses_input(messages: list[dict[str, Any]], model: str) -> list[dict[str, Any]]:
+    """Chat-format history to Responses input items."""
+    items: list[dict[str, Any]] = []
+    for m in messages:
+        role = m.get("role")
+        if role == "tool":
+            items.append({"type": "function_call_output", "call_id": m.get("tool_call_id", ""),
+                          "output": _text(m.get("content"))})
+        elif role == "assistant":
+            if m.get("response_items"):
+                items.extend(_replay_items(m, model))
+                continue
+            text = _text(m.get("content"))
+            if text:
+                items.append({"role": "assistant", "content": text})
+            for call in m.get("tool_calls") or []:
+                fn = call.get("function", {})
+                items.append({"type": "function_call", "call_id": call.get("id", ""),
+                              "name": fn.get("name", ""), "arguments": fn.get("arguments") or ""})
+        else:  # system, developer, user
+            items.append({"role": role or "user", "content": _text(m.get("content"))})
+    return items
+
+
+def from_response(response: Any) -> LLMResponse:
+    """A Responses ``Response`` to the agent's chat-format assistant message."""
+    texts: list[str] = []
+    calls: list[dict[str, Any]] = []
+    replay: list[dict[str, Any]] = []
+    for item in response.output or []:
+        kind = getattr(item, "type", None)
+        if kind == "reasoning":
+            data = item.model_dump(exclude_none=True)
+            replay.append({k: data[k] for k in ("type", "id", "summary", "encrypted_content") if k in data})
+        elif kind == "message":
+            text = "".join(getattr(part, "text", None) or getattr(part, "refusal", None) or ""
+                           for part in item.content or [])
+            if text:
+                texts.append(text)
+            entry = {"role": "assistant", "content": text}
+            if getattr(item, "phase", None):
+                entry["phase"] = item.phase  # newer models want phase sent back
+            replay.append(entry)
+        elif kind == "function_call":
+            calls.append({"id": item.call_id, "type": "function",
+                          "function": {"name": item.name, "arguments": item.arguments or ""}})
+            replay.append({"type": "function_call", "call_id": item.call_id,
+                           "name": item.name, "arguments": item.arguments or ""})
+
+    message: dict[str, Any] = {"role": "assistant", "content": "\n\n".join(texts)}
+    if calls:
+        message["tool_calls"] = calls
+    if replay:
+        message["response_items"] = replay
+        message["response_model"] = response.model
+    finish_reason = "tool_calls" if calls else "stop"
+    if getattr(response, "status", None) == "incomplete":
+        reason = getattr(getattr(response, "incomplete_details", None), "reason", None)
+        finish_reason = "length" if reason == "max_output_tokens" else (reason or "incomplete")
+    return LLMResponse(message, _usage_from(response.usage), finish_reason=finish_reason)
+
+
 class OpenAIClient:
-    """Chat Completions over any OpenAI-compatible endpoint, with streaming."""
+    """The OpenAI Responses API, with streaming and stateless reasoning replay."""
 
     def __init__(self, api_key: str | None = None, base_url: str | None = None):
         from openai import AsyncOpenAI
@@ -88,35 +211,34 @@ class OpenAIClient:
     def _params(self, messages, settings: ModelSettings, tools, stream: bool) -> dict[str, Any]:
         params: dict[str, Any] = {
             "model": settings.model,
-            "messages": messages,
-            "max_completion_tokens": settings.max_output_tokens,
+            "input": to_responses_input(messages, settings.model),
+            "max_output_tokens": settings.max_output_tokens,
+            # Nothing is stored server-side; reasoning comes back encrypted for replay.
+            "store": False,
+            "include": ["reasoning.encrypted_content"],
         }
-        if tools:
-            params["tools"] = tools
-        effort = settings.reasoning_effort
-        is_gpt_62 = settings.model in (GPT_62_SOL, GPT_62_ASTRA)
-        if settings.model == GPT_6_LUNA:
-            # Luna can call functions in Chat Completions only at effort "none".
-            effort = "none" if tools else ("low" if effort == "minimal" else effort)
-        elif is_gpt_62 and effort in ("none", "minimal"):
-            effort = "low"
+        response_tools = to_responses_tools(tools)
+        if response_tools:
+            params["tools"] = response_tools
+        effort = reasoning_effort_for(settings.model, settings.reasoning_effort)
         if effort:
-            params["reasoning_effort"] = effort
-        if settings.temperature is not None and not is_gpt_62:
+            params["reasoning"] = {"effort": effort}
+        if settings.temperature is not None and settings.model not in GPT_62_MODELS:
             params["temperature"] = settings.temperature
         if stream:
             params["stream"] = True
-            params["stream_options"] = {"include_usage": True}
         for name in self._unsupported.get(settings.model, ()):
             params.pop(name, None)
         return params
 
     def _rejected_param(self, exc: Exception, params: dict[str, Any]) -> str | None:
-        named = getattr(exc, "param", None)
+        named = (getattr(exc, "param", None) or "").split(".")[0]  # e.g. "reasoning.effort"
         if named in DROPPABLE_PARAMS and named in params:
             return named
         text = str(exc)
         for name in DROPPABLE_PARAMS:
+            if name == "include":  # too common a word to guess from the message
+                continue
             if name in params and re.search(rf"\b{name}\b", text):
                 return name
         return None
@@ -130,12 +252,11 @@ class OpenAIClient:
             params = self._params(messages, settings, tools, stream)
             try:
                 if stream:
-                    return await self._stream(params, on_text, warnings)
-                response = await self._client.chat.completions.create(**params)
-                choice = response.choices[0]
-                message = choice.message.model_dump(exclude_none=True)
-                return LLMResponse(_clean(message), _usage_from(response.usage), warnings,
-                                   getattr(choice, "finish_reason", None))
+                    result = await self._stream(params, on_text)
+                else:
+                    result = from_response(await self._client.responses.create(**params))
+                result.warnings = warnings
+                return result
             except BadRequestError as exc:
                 rejected = self._rejected_param(exc, params)
                 if rejected is None:
@@ -144,54 +265,28 @@ class OpenAIClient:
                 warnings.append(f"{settings.model} does not support `{rejected}`; sent without it.")
         raise RuntimeError("Model request failed after dropping unsupported parameters.")
 
-    async def _stream(self, params, on_text: TextCallback, warnings) -> LLMResponse:
-        content: list[str] = []
-        calls: dict[int, dict[str, Any]] = {}
-        usage = Usage()
-        finish_reason = None
-        stream = await self._client.chat.completions.create(**params)
-        async for chunk in stream:
-            if getattr(chunk, "usage", None):
-                usage = _usage_from(chunk.usage)
-            for choice in chunk.choices or []:
-                finish_reason = getattr(choice, "finish_reason", None) or finish_reason
-                delta = choice.delta
-                if delta is None:
-                    continue
-                if delta.content:
-                    content.append(delta.content)
-                    await on_text(delta.content)
-                for tc in delta.tool_calls or []:
-                    slot = calls.setdefault(
-                        tc.index,
-                        {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
-                    )
-                    if tc.id:
-                        slot["id"] = tc.id
-                    if tc.function is not None:
-                        if tc.function.name:
-                            slot["function"]["name"] += tc.function.name
-                        if tc.function.arguments:
-                            slot["function"]["arguments"] += tc.function.arguments
-        message: dict[str, Any] = {"role": "assistant", "content": "".join(content)}
-        if calls:
-            message["tool_calls"] = [calls[i] for i in sorted(calls)]
-        return LLMResponse(message, usage, warnings, finish_reason)
-
-    async def list_models(self) -> list[str]:
-        ids = [model.id async for model in self._client.models.list()]
-        return sorted(ids)
-
-
-def _clean(message: dict[str, Any]) -> dict[str, Any]:
-    cleaned = {"role": "assistant", "content": message.get("content") or ""}
-    if message.get("tool_calls"):
-        cleaned["tool_calls"] = [
-            {"id": c["id"], "type": "function", "function": {
-                "name": c["function"]["name"], "arguments": c["function"].get("arguments") or ""}}
-            for c in message["tool_calls"]
-        ]
-    return cleaned
+    async def _stream(self, params, on_text: TextCallback) -> LLMResponse:
+        final = None
+        last_item: str | None = None
+        stream = await self._client.responses.create(**params)
+        async for event in stream:
+            kind = getattr(event, "type", "")
+            if kind == "response.output_text.delta":
+                if last_item is not None and event.item_id != last_item:
+                    await on_text("\n\n")  # a second message item, joined as in from_response
+                last_item = event.item_id
+                if event.delta:
+                    await on_text(event.delta)
+            elif kind in ("response.completed", "response.incomplete"):
+                final = event.response
+            elif kind == "response.failed":
+                error = getattr(event.response, "error", None)
+                raise RuntimeError(f"Model response failed: {getattr(error, 'message', None) or error}")
+            elif kind == "error":
+                raise RuntimeError(f"Model stream error: {event.message}")
+        if final is None:
+            raise RuntimeError("The model stream ended without a final response.")
+        return from_response(final)
 
 
 # --------------------------------------------------------------------------
@@ -225,9 +320,6 @@ class ScriptedLLM:
             await on_text(message["content"])
         return LLMResponse(message, Usage(prompt_tokens=10, completion_tokens=5, total_tokens=15),
                            finish_reason=finish_reason)
-
-    async def list_models(self) -> list[str]:
-        return [FAKE_MODEL]
 
 
 FAKE_EDA_CODE = """\
@@ -342,9 +434,6 @@ class FakeLLM:
                             "function": {"name": name, "arguments": json.dumps(args)}}],
         })
 
-    async def list_models(self) -> list[str]:
-        return [FAKE_MODEL]
-
 
 class RoutingLLM:
     """Sends the fake model id to ``FakeLLM`` and everything else to OpenAI."""
@@ -368,5 +457,3 @@ class RoutingLLM:
         client = self.fake if settings.model == FAKE_MODEL else self.real
         return await client.chat(messages, settings, tools, on_text)
 
-    async def list_models(self) -> list[str]:
-        return await self.real.list_models()

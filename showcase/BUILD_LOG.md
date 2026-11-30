@@ -2,6 +2,17 @@
 
 Newest first. Task entries link their folder; PR numbers link the code.
 
+## 2026-11-30 · Responses API
+
+- The OpenAI client moved from Chat Completions to the Responses API. On Chat Completions,
+  Luna could only call tools with reasoning effort `none`, so every agent step ran without
+  reasoning. Now each step reasons at the chosen effort, and its encrypted reasoning is
+  sent back with the next step (`store: false`, nothing kept by OpenAI).
+- The agents' history keeps the chat format; the client translates at the boundary, so
+  memory, compaction, the offline models and the logs are unchanged.
+- Default output limit raised to 16k tokens (reasoning counts toward it); compaction
+  summaries ask for low effort. Removed the unused `/api/models` route.
+
 ## 2026-11-30 · GPT-6 in the chat room
 
 - Settings offers GPT-6 Luna, GPT-6.2 Sol, and GPT-6.2 Astra using the same

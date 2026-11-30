@@ -11,7 +11,7 @@
     POST /api/sessions/{id}/chess/hint     suggest a move without a model call
     POST /api/sessions/{id}/chess/advance  play one engine move for the side to move
     POST /api/sessions/{id}/chess/rewind   step back a move or restart the lesson position
-    GET  /api/agents | /api/models | /api/config
+    GET  /api/agents | /api/config
 
 In production (``make serve``) it also serves the built web UI from web/dist.
 """
@@ -55,10 +55,6 @@ DATA_SUFFIXES = {".csv", ".tsv", ".txt", ".json", ".xlsx", ".xls", ".parquet"}
 UPLOAD_SUFFIXES = DATA_SUFFIXES
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 
-# Model ids from /v1/models that are not chat-completions text models.
-_EXCLUDE = ("audio", "realtime", "tts", "transcribe", "image", "embedding", "moderation",
-            "dall-e", "whisper", "search", "instruct", "codex", "computer-use", "deep-research")
-_CHAT_PREFIXES = ("gpt-", "o1", "o3", "o4", "chatgpt-")
 SUGGESTED_MODELS = [GPT_6_LUNA, GPT_62_SOL, GPT_62_ASTRA]
 
 
@@ -109,7 +105,6 @@ def create_app(llm: LLMClient | None = None, log_dir: Path | None = None,
     load_dotenv(ROOT / ".env")  # never overrides real env vars such as Codespaces secrets
     manager = SessionManager(llm or RoutingLLM(), log_dir or ROOT / "runs",
                              workspace_dir or WORKSPACE_DIR)
-    model_cache: dict[str, Any] = {}
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -160,27 +155,6 @@ def create_app(llm: LLMClient | None = None, log_dir: Path | None = None,
             "fake_model": FAKE_MODEL,
             "suggested_models": SUGGESTED_MODELS,
         }
-
-    @app.get("/api/models")
-    async def models(refresh: bool = False):
-        cached = model_cache.get("models")
-        if cached and not refresh and time.time() - cached[0] < 600:
-            return cached[1]
-        result: dict[str, Any] = {"models": [], "error": None}
-        if not os.environ.get("OPENAI_API_KEY"):
-            result["error"] = "OPENAI_API_KEY is not set; only the offline fake model is available."
-        else:
-            try:
-                ids = await manager.llm.list_models()
-                result["models"] = [
-                    i for i in ids
-                    if i.startswith(_CHAT_PREFIXES) and not any(x in i for x in _EXCLUDE)
-                ]
-            except Exception as exc:  # noqa: BLE001
-                result["error"] = f"Could not list models: {type(exc).__name__}: {exc}"
-        result["models"] = [FAKE_MODEL, *result["models"]]
-        model_cache["models"] = (time.time(), result)
-        return result
 
     @app.get("/api/agents")
     async def agents():
