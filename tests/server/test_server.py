@@ -52,9 +52,22 @@ def test_gpt6_options_and_default(tmp_path, monkeypatch):
         assert all(a["default_settings"]["model"] == "gpt-6-luna" for a in client.get("/api/agents").json())
         assert client.post("/api/sessions", json={}).json()["settings"]["model"] == "gpt-6-luna"
 
-        monkeypatch.setenv("OPENAI_MODEL", "gpt-custom")
-        assert client.get("/api/config").json()["default_model"] == "gpt-custom"
-        assert client.post("/api/sessions", json={}).json()["settings"]["model"] == "gpt-custom"
+        monkeypatch.setenv("OPENAI_MODEL", "gpt-6.2-sol")
+        assert client.get("/api/config").json()["default_model"] == "gpt-6.2-sol"
+        assert client.post("/api/sessions", json={}).json()["settings"]["model"] == "gpt-6.2-sol"
+
+        monkeypatch.setenv("OPENAI_MODEL", "gpt-5-mini")  # not a GPT-6 model: ignored
+        assert client.get("/api/config").json()["default_model"] == "gpt-6-luna"
+        assert client.post("/api/sessions", json={}).json()["settings"]["model"] == "gpt-6-luna"
+
+
+def test_only_gpt6_models_are_accepted(tmp_path):
+    with client_with(FakeLLM(), tmp_path) as client:
+        refused = client.post("/api/sessions", json={"settings": {"model": "gpt-5-mini"}})
+        assert refused.status_code == 422 and "only gpt-6-luna" in refused.text
+        sid = client.post("/api/sessions", json={"settings": {"model": FAKE_MODEL}}).json()["id"]
+        assert client.patch(f"/api/sessions/{sid}/settings", json={"model": "gpt-4.1"}).status_code == 422
+        assert client.get(f"/api/sessions/{sid}").json()["settings"]["model"] == FAKE_MODEL
 
 
 def test_chat_turn_streams_events_and_persists(tmp_path):
@@ -65,7 +78,7 @@ def test_chat_turn_streams_events_and_persists(tmp_path):
     ])
     with client_with(llm, tmp_path) as client:
         session = client.post("/api/sessions", json={"agent": "general",
-                                                     "settings": {"model": "gpt-test"}}).json()
+                                                     "settings": {"model": "gpt-6-luna"}}).json()
         response = client.post(f"/api/sessions/{session['id']}/messages", json={"content": "6 times 7?"})
         assert response.headers["content-type"].startswith("text/event-stream")
         events = parse_sse(response.text)
@@ -75,7 +88,7 @@ def test_chat_turn_streams_events_and_persists(tmp_path):
         assert events[-1]["final_text"] == "It is **42**."
 
         detail = client.get(f"/api/sessions/{session['id']}").json()
-        assert detail["settings"]["model"] == "gpt-test"
+        assert detail["settings"]["model"] == "gpt-6-luna"
         assert [e["type"] for e in detail["events"]][-1] == "turn_end"
         assert (tmp_path / f"{session['id']}.json").is_file()
         assert client.get("/api/sessions").json()[0]["title"] == "6 times 7?"
@@ -85,8 +98,8 @@ def test_settings_patch_switches_model(tmp_path):
     with client_with(FakeLLM(), tmp_path) as client:
         sid = client.post("/api/sessions", json={"agent": "general"}).json()["id"]
         updated = client.patch(f"/api/sessions/{sid}/settings",
-                               json={"model": "gpt-5", "reasoning_effort": "low", "max_steps": 5}).json()
-        assert updated["model"] == "gpt-5" and updated["reasoning_effort"] == "low"
+                               json={"model": "gpt-6.2-astra", "reasoning_effort": "low", "max_steps": 5}).json()
+        assert updated["model"] == "gpt-6.2-astra" and updated["reasoning_effort"] == "low"
         assert client.patch(f"/api/sessions/{sid}/settings", json={"bogus": 1}).status_code == 422
         assert client.post("/api/sessions", json={"agent": "nope"}).status_code == 404
 
@@ -210,7 +223,7 @@ def live_server(llm, tmp_path):
 
 def start_and_drop(client) -> str:
     """Send a message, read the first event, then close the connection like a tab going away."""
-    session = client.post("/api/sessions", json={"agent": "general", "settings": {"model": "gpt-test"}}).json()
+    session = client.post("/api/sessions", json={"agent": "general", "settings": {"model": "gpt-6-luna"}}).json()
     url = f"/api/sessions/{session['id']}"
     with client.stream("POST", f"{url}/messages", json={"content": "a long task"}) as response:
         next(response.iter_lines())

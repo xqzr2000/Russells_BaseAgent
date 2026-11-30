@@ -22,7 +22,7 @@
   // Settings > Secrets > Codespaces) and allow this repository to use it.
   "secrets": {
     "OPENAI_API_KEY": { "description": "Your OpenAI API key." },
-    "OPENAI_MODEL": { "description": "Optional default model override (defaults to gpt-6-luna)." }
+    "OPENAI_MODEL": { "description": "Optional default: gpt-6-luna (default), gpt-6.2-sol or gpt-6.2-astra. Other models are ignored." }
   },
   "forwardPorts": [5173, 8000],
   "portsAttributes": {

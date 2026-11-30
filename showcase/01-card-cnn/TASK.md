@@ -29,7 +29,8 @@ It became the `composite-labels` skill.
 
 ## Who ran it
 
-- **Agent:** the data scientist (gpt-5-mini), delegated by Jack.
+- **Agent:** the data scientist, delegated by Jack: gpt-5-mini for runs 1–6, GPT-6 Luna from
+  run 7.
 - **Compute:** drafts and smoke runs on the Codespace CPU; the real run on a Colab T4
   through the Colab CLI.
 - **Russell:** gave the task, watched the runs, and decided each round of changes.

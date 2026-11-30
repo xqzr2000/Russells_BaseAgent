@@ -42,7 +42,7 @@ from baseagent.agents import discover
 from baseagent.agents.chess_coach.game import ChessError, ChessSession
 from baseagent.agents.chess_coach.engine import engine
 from baseagent.core.events import event_to_dict
-from baseagent.core.llm import FAKE_MODEL, GPT_6_LUNA, GPT_62_ASTRA, GPT_62_SOL, LLMClient, RoutingLLM
+from baseagent.core.llm import FAKE_MODEL, GPT6_MODELS, GPT_6_LUNA, LLMClient, RoutingLLM, check_model
 from baseagent.server.sessions import Session, SessionManager
 from baseagent.core.workspace import DATA_DIR, Workspace
 
@@ -55,7 +55,7 @@ DATA_SUFFIXES = {".csv", ".tsv", ".txt", ".json", ".xlsx", ".xls", ".parquet"}
 UPLOAD_SUFFIXES = DATA_SUFFIXES
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 
-SUGGESTED_MODELS = [GPT_6_LUNA, GPT_62_SOL, GPT_62_ASTRA]
+SUGGESTED_MODELS = list(GPT6_MODELS)
 
 
 class CreateSession(BaseModel):
@@ -94,10 +94,11 @@ def with_attachments(content: str, files: list[str]) -> str:
 
 
 def default_model() -> str:
-    """The model for new chats: OPENAI_MODEL, but the offline model if there is no key."""
+    """The model for new chats: OPENAI_MODEL if it is a GPT-6 model, else Luna; offline without a key."""
     if not os.environ.get("OPENAI_API_KEY"):
         return FAKE_MODEL
-    return os.environ.get("OPENAI_MODEL") or GPT_6_LUNA
+    chosen = os.environ.get("OPENAI_MODEL")
+    return chosen if chosen in GPT6_MODELS else GPT_6_LUNA
 
 
 def create_app(llm: LLMClient | None = None, log_dir: Path | None = None,
@@ -109,6 +110,10 @@ def create_app(llm: LLMClient | None = None, log_dir: Path | None = None,
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         discover()
+        chosen = os.environ.get("OPENAI_MODEL")
+        if chosen and chosen not in GPT6_MODELS:
+            print(f"OPENAI_MODEL={chosen} is ignored: BaseAgent uses only {', '.join(GPT6_MODELS)}. "
+                  f"New chats use {GPT_6_LUNA}.", flush=True)
         with engine.reuse():
             try:
                 yield
@@ -174,6 +179,7 @@ def create_app(llm: LLMClient | None = None, log_dir: Path | None = None,
     async def create_session(body: CreateSession):
         overrides = {"model": default_model(), **(body.settings or {})}
         try:
+            check_model(str(overrides["model"]))
             session = manager.create(body.agent, overrides)
         except KeyError as exc:
             raise HTTPException(404, str(exc)) from exc
@@ -192,6 +198,8 @@ def create_app(llm: LLMClient | None = None, log_dir: Path | None = None,
         if unknown:
             raise HTTPException(422, f"Unknown settings: {', '.join(sorted(unknown))}")
         try:
+            if "model" in changes:
+                check_model(str(changes["model"]))
             return manager.update_settings(session, changes).model_dump()
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc

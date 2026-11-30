@@ -192,7 +192,7 @@ def test_coach_tools_publish_board_events_and_detail(tmp_path):
     ])
     with client_with(llm, tmp_path) as client:
         session = client.post("/api/sessions", json={"agent": "chess_coach",
-                                                     "settings": {"model": "gpt-test"}}).json()
+                                                     "settings": {"model": "gpt-6-luna"}}).json()
         assert session["board"]["fen"].startswith("rnbqkbnr")  # a fresh board before any lesson
         events = parse_sse(client.post(f"/api/sessions/{session['id']}/messages",
                                        json={"content": "How does the knight move?"}).text)

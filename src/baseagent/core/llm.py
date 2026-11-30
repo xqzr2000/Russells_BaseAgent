@@ -24,6 +24,15 @@ GPT_6_LUNA = "gpt-6-luna"
 GPT_62_SOL = "gpt-6.2-sol"
 GPT_62_ASTRA = "gpt-6.2-astra"
 GPT_62_MODELS = (GPT_62_SOL, GPT_62_ASTRA)
+# The only real models BaseAgent uses (decided 2026-11-30). Offline, fake-echo stands in.
+GPT6_MODELS = (GPT_6_LUNA, GPT_62_SOL, GPT_62_ASTRA)
+
+
+def check_model(model: str) -> None:
+    """Refuse any model other than the three GPT-6 models (or the offline fake)."""
+    if model != FAKE_MODEL and model not in GPT6_MODELS:
+        raise ValueError(f"`{model}` isn't available: BaseAgent uses only "
+                         f"{', '.join(GPT6_MODELS)} (or `{FAKE_MODEL}` offline).")
 
 # Parameters some models reject. When the API refuses one, the client drops it,
 # remembers that for this model, and retries (with a warning in the chat).
@@ -436,7 +445,7 @@ class FakeLLM:
 
 
 class RoutingLLM:
-    """Sends the fake model id to ``FakeLLM`` and everything else to OpenAI."""
+    """Sends the fake model id to ``FakeLLM`` and the GPT-6 models to OpenAI."""
 
     def __init__(self):
         self.fake = FakeLLM()
@@ -454,6 +463,7 @@ class RoutingLLM:
         return self._real
 
     async def chat(self, messages, settings, tools=None, on_text=None) -> LLMResponse:
+        check_model(settings.model)
         client = self.fake if settings.model == FAKE_MODEL else self.real
         return await client.chat(messages, settings, tools, on_text)
 
