@@ -32,7 +32,7 @@ def client_with(llm, tmp_path) -> TestClient:
 
 def test_agents_and_config(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    monkeypatch.setenv("OPENAI_MODEL", "gpt-5-mini")  # ignored without a key
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-6.2-sol")  # ignored without a key
     with client_with(FakeLLM(), tmp_path) as client:
         agents = client.get("/api/agents").json()
         assert any(a["name"] == "general" for a in agents)
@@ -40,7 +40,6 @@ def test_agents_and_config(tmp_path, monkeypatch):
         assert config["openai_key_configured"] is False and config["default_model"] == FAKE_MODEL
         assert config["default_agent"] == "coordinator"
         assert {"coordinator", "data_science"} <= {a["name"] for a in agents}
-        assert client.get("/api/models").json()["models"] == [FAKE_MODEL]
 
 
 def test_gpt6_options_and_default(tmp_path, monkeypatch):

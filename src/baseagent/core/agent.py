@@ -70,7 +70,7 @@ class AgentSettings(ModelSettings):
     max_steps: int = 20
     compact_threshold_tokens: int | None = None  # None = never compact
     compaction_keep_recent_steps: int = 2
-    compaction_max_tokens: int = 1500
+    compaction_max_tokens: int = 4000  # includes reasoning tokens
     tool_timeout: float = 120.0
     notebook_runtime: Literal["local", "colab-t4"] = "local"
 
@@ -376,6 +376,9 @@ class BaseAgent:
             call.setdefault("function", {}).setdefault("arguments", "")
         if calls:
             action["tool_calls"] = calls
+        if message.get("response_items"):  # replayed on the next request (reasoning, phase)
+            action["response_items"] = message["response_items"]
+            action["response_model"] = message.get("response_model")
         return action
 
     # ---------------------------------------------------------- tools
@@ -454,8 +457,10 @@ class BaseAgent:
         old, kept = split
         before = rough_tokens(self.build_prompt())
         request = self.memory.compaction_request(old)
+        # A summary needs little reasoning, and reasoning tokens count toward the limit.
         summary_settings = self.settings.model_copy(
-            update={"max_output_tokens": self.settings.compaction_max_tokens})
+            update={"max_output_tokens": self.settings.compaction_max_tokens,
+                    "reasoning_effort": "low"})
         response = await self.llm.chat(request, summary_settings)
         summary = (response.message.get("content") or "").strip()
         if not summary:  # fallback keeps the old context retired, not lost silently

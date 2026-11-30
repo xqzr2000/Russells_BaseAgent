@@ -328,3 +328,32 @@ def test_jacks_grounding_check_reads_numbers_the_way_the_tools_print_them():
              "Files ready for the user to download below your reply: analysis.ipynb, card_cnn.pt")
     assert ungrounded("Exact 90.8%, suit 98.5%, 91%; analysis.ipynb and card_cnn.pt", tools) == []
     assert ungrounded("Exact 91.4%; cards_cnn_colab.ipynb", tools) == ["91.4%", "cards_cnn_colab.ipynb"]
+
+
+async def test_response_items_are_kept_for_the_next_step():
+    """The real client's replay items (encrypted reasoning, phase) survive the loop."""
+    items = [{"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "ENC"},
+             {"type": "function_call", "call_id": "call_0", "name": "echo", "arguments": '{"text": "hi"}'}]
+    step = {**act(call("echo", {"text": "hi"})), "response_items": items, "response_model": "gpt-6-luna"}
+    agent, llm, _ = make([step, reply("done")])
+    await agent.run("go")
+    assistant = [m for m in llm.requests[1]["messages"] if m["role"] == "assistant"][-1]
+    assert assistant["response_items"] == items and assistant["response_model"] == "gpt-6-luna"
+
+
+async def test_compaction_asks_for_low_reasoning():
+    seen = []
+
+    class Recording(ScriptedLLM):
+        async def chat(self, messages, settings, tools=None, on_text=None):
+            seen.append((bool(tools), settings.reasoning_effort, settings.max_output_tokens))
+            return await super().chat(messages, settings, tools, on_text)
+
+    llm = Recording([act(call("echo", {"text": "x" * 4000}), content="look")] * 3 + [reply("final")],
+                    summaries=["summary"] * 3)
+    agent = EchoAgent(llm, AgentSettings(model="m", reasoning_effort="high", compact_threshold_tokens=1500,
+                                         compaction_keep_recent_steps=1))
+    await agent.run("please echo")
+    summaries = [s for s in seen if not s[0]]
+    assert summaries and all(effort == "low" and limit == 4000 for _, effort, limit in summaries)
+    assert all(effort == "high" for has_tools, effort, _ in seen if has_tools)

@@ -25,8 +25,13 @@ once after pulling.
   The selection applies to this chat and becomes your browser's default for new chats.
 - Older browser-saved model IDs outside these three fall back to the server default
   for new chats. The server still accepts `OPENAI_MODEL` overrides and explicit API models.
-- GPT-6 Luna uses `reasoning_effort: none` on chat requests with tools. Sol and Astra
-  support reasoning effort and use their API defaults for temperature.
+- Requests go to the OpenAI Responses API, so every model can reason and call tools in
+  the same step. Reasoning effort **Default** leaves it to the model; **None** is
+  offered for Luna only, since GPT-6.2 Sol and Astra reject it. Sol and Astra use their
+  API defaults for temperature.
+- Nothing is stored on OpenAI's side (`store: false`). Each step's reasoning comes back
+  encrypted and is sent with the next step of the same turn, so the agent keeps its train
+  of thought between tool calls. A custom `OPENAI_BASE_URL` must serve `/v1/responses`.
 - `make dev-log` follows its log, `make stop` stops it and `make start` starts it again.
 - `make dev` runs it in your terminal instead (it stops the background copy first). Set
   `BASEAGENT_AUTOSTART=0` as a Codespaces variable to turn auto-start off.
