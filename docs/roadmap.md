@@ -11,8 +11,8 @@ employers: introduce him, answer questions honestly, show how the agent was buil
 pass a message on. The proof of data-science ability is the data scientist's work on
 real tasks, each documented in [`showcase/`](../showcase/).
 
-The chat room defaults to GPT-6 Luna with an OpenAI key. Settings also offers GPT-6.2
-Sol and GPT-6.2 Astra. See the [build log](../showcase/BUILD_LOG.md) for progress.
+BaseAgent uses only GPT-6 models: Luna by default, plus GPT-6.2 Sol and GPT-6.2 Astra in
+Settings. See the [build log](../showcase/BUILD_LOG.md) for progress.
 
 ## The plan
 

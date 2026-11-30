@@ -231,7 +231,7 @@ async def test_unsupported_params_are_dropped_and_remembered(monkeypatch):
         return FakeStream([Event(type="response.completed", response=response([text_item("ok")]))])
 
     monkeypatch.setattr(client._client.responses, "create", create)
-    settings = ModelSettings(model="gpt-4.1", temperature=0.2, reasoning_effort="high")
+    settings = ModelSettings(model="gpt-6-luna", temperature=0.2, reasoning_effort="high")
 
     async def on_text(_):
         pass
@@ -253,3 +253,12 @@ async def test_other_bad_requests_are_raised(monkeypatch):
     monkeypatch.setattr(client._client.responses, "create", create)
     with pytest.raises(openai.BadRequestError):
         await client.chat([], ModelSettings(model="nope"))
+
+
+async def test_routing_refuses_models_other_than_gpt6():
+    from baseagent.core.llm import RoutingLLM
+
+    with pytest.raises(ValueError, match="only gpt-6-luna"):
+        await RoutingLLM().chat([], ModelSettings(model="gpt-5-mini"))
+    result = await RoutingLLM().chat([{"role": "user", "content": "hi"}], ModelSettings(model="fake-echo"))
+    assert "fake model" in result.message["content"]

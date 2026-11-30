@@ -2,6 +2,12 @@
 
 Newest first. Task entries link their folder; PR numbers link the code.
 
+## 2026-11-30 · GPT-6 only
+
+- BaseAgent now uses only GPT-6 Luna, GPT-6.2 Sol and GPT-6.2 Astra. The server refuses any
+  other model, `OPENAI_MODEL` can only pick among the three, and `fake-echo` stays for
+  offline use. Task 01's confirming run therefore runs on Luna.
+
 ## 2026-11-30 · Chess coach explains cleared boards
 
 - Testing as a beginner, the rook drill (a lone rook on a1) looked like a broken board: the

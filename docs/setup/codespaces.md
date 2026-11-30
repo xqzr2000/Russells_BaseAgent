@@ -14,7 +14,8 @@ once after pulling.
 
 - In GitHub, go to **Settings → Codespaces → New secret**.
 - Name it `OPENAI_API_KEY` and grant access to this repository.
-- Set `OPENAI_MODEL` if you want to override the server default of `gpt-6-luna`.
+- BaseAgent uses only GPT-6 models: `gpt-6-luna` (default), `gpt-6.2-sol` and `gpt-6.2-astra`.
+  `OPENAI_MODEL` can pick one of those as the default; any other value is ignored.
 - Without a key, new chats use the offline `fake-echo` model and the GPT-6 picker is disabled.
 
 ## 3. Open the chat room
@@ -24,7 +25,8 @@ once after pulling.
 - In **Settings → Model**, pick GPT-6 Luna, GPT-6.2 Sol, or GPT-6.2 Astra and save.
   The selection applies to this chat and becomes your browser's default for new chats.
 - Older browser-saved model IDs outside these three fall back to the server default
-  for new chats. The server still accepts `OPENAI_MODEL` overrides and explicit API models.
+  for new chats. The server refuses any other model (HTTP 422), and only the offline
+  `fake-echo` model works without a key.
 - Requests go to the OpenAI Responses API, so every model can reason and call tools in
   the same step. Reasoning effort **Default** leaves it to the model; **None** is
   offered for Luna only, since GPT-6.2 Sol and Astra reject it. Sol and Astra use their
