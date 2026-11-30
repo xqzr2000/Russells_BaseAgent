@@ -327,10 +327,39 @@ async def test_a_passed_smoke_run_lists_what_the_loaded_skills_ask_for(fake_cola
     }
     smoke_draft(ctx, '(OUTPUT_DIR / "model.txt").write_text("weights")')
     result = await smoke_test_notebook.handler(**SMOKE_ARGUMENTS, ctx=ctx)
-    assert "Before run_colab_notebook, check that the notebook prints each item" in result.content
-    assert "- composite-labels: A mistake breakdown" in result.content
-    assert "- data-splitting: An interval on each test metric." in result.content
-    assert "- image-classification-baseline: see its Outputs section" in result.content
+    assert "Before run_colab_notebook: the notebook must print each item" in result.content
+    assert "1. composite-labels: A mistake breakdown" in result.content
+    assert "2. data-splitting: An interval on each test metric." in result.content
+    assert "3. image-classification-baseline: see its Outputs section" in result.content
+    assert "skill_outputs" in result.content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answers, problem", [
+    (None, "has 0 entries; the checklist has 2"),
+    (["cell 1"], "has 1 entries; the checklist has 2"),
+    (["cell 1", "printed above"], 'neither "cell N" nor "n/a: why"'),
+    (["cell 1", "cell 9"], "there is no authored cell 9"),
+    (["cell 1", "n/a:"], 'neither "cell N" nor "n/a: why"'),
+])
+async def test_colab_waits_for_an_answer_to_each_checklist_item(fake_colab, tmp_path, answers, problem):
+    """Card-CNN run 4: the checklist was shown, then ignored; now it gates the Colab run."""
+    ctx = tool_context(tmp_path)
+    stage_draft(ctx)
+    ctx.state["loaded_skills"] = {"composite-labels": ["A mistake breakdown."], "data-splitting": ["An interval."]}
+    with pytest.raises(ToolError, match=re.escape(problem)):
+        await run_colab_notebook.handler(**ARGUMENTS, skill_outputs=answers, ctx=ctx)
+    assert not calls(fake_colab)  # no runtime was requested
+
+
+@pytest.mark.asyncio
+async def test_colab_runs_once_every_checklist_item_is_answered(fake_colab, tmp_path):
+    ctx = tool_context(tmp_path)
+    stage_draft(ctx)
+    ctx.state["loaded_skills"] = {"composite-labels": ["A mistake breakdown."], "data-splitting": ["An interval."]}
+    result = await run_colab_notebook.handler(**ARGUMENTS, skill_outputs=["Cell 1 prints it", "n/a: no test split"],
+                                              ctx=ctx)
+    assert "Notebook completed on Colab" in result.content
 
 
 @pytest.mark.asyncio
@@ -603,3 +632,44 @@ async def test_smoke_run_reuses_the_inspected_kaggle_copy(fake_colab, tmp_path, 
     )
     result = await smoke_test_notebook.handler(inputs=[], outputs=["model.txt"], ctx=ctx)
     assert f"root: {root} 16" in result.content
+
+
+def test_jack_delegates_a_blocked_task_at_most_twice_per_reply(fake_colab, tmp_path):
+    """Card-CNN run 4: Jack resent the same blocked Colab task six times in one reply."""
+    task = {"agent": "data_science", "task": "Create and run a Colab notebook for data/train.csv."}
+    llm = ScriptedLLM([tool_call("delegate", task), tool_call("delegate", task), tool_call("delegate", task),
+                       {"content": "Colab is off in this chat: switch it to Colab T4."}])
+    app = create_app(llm=llm, log_dir=tmp_path / "runs", workspace_dir=tmp_path / "workspaces")
+    with TestClient(app) as client:
+        session = client.post("/api/sessions", json={"agent": "coordinator"}).json()
+        reply = client.post(f"/api/sessions/{session['id']}/messages", json={"content": "Train it on Colab."})
+        ends = [e for e in collect_sse(reply.text) if e["type"] == "tool_end" and e["name"] == "delegate"]
+    # Local CPU chat: both allowed delegations get the one-line answer without a model call,
+    # and the third is refused.
+    assert [e["is_error"] for e in ends] == [False, False, True]
+    assert all("Local CPU, so I can't run Colab here" in e["content"] for e in ends[:2])
+    assert "already delegated to data_science 2 times in this reply" in ends[2]["content"]
+    assert not calls(fake_colab)
+
+
+def test_a_switch_to_colab_is_told_to_the_data_scientist(fake_colab, tmp_path):
+    """Card-CNN run 4: after the switch, the data scientist kept believing "Colab is off"."""
+    llm = ScriptedLLM([
+        tool_call("delegate", {"agent": "data_science", "task": "EDA on data/train.csv."}),
+        {"content": "No issues."}, {"content": "EDA done."},
+        tool_call("delegate", {"agent": "data_science", "task": "Now train on data/train.csv on Colab."}),
+        {"content": "Ready to draft."}, {"content": "It's drafting."},
+    ])
+    app = create_app(llm=llm, log_dir=tmp_path / "runs", workspace_dir=tmp_path / "workspaces")
+    with TestClient(app) as client:
+        session = client.post("/api/sessions", json={"agent": "coordinator"}).json()
+        route = f"/api/sessions/{session['id']}"
+        assert client.put(f"{route}/files/train.csv", content=b"x,y\n1,0\n2,1\n").status_code == 200
+        client.post(f"{route}/messages", json={"content": "EDA please."})
+        client.patch(f"{route}/settings", json={"notebook_runtime": "colab-t4"})
+        client.post(f"{route}/messages", json={"content": "Now train it on Colab."})
+    specialist_requests = [r for r in llm.requests if "data scientist" in json.dumps(r["messages"][0])]
+    last_user = [m for m in specialist_requests[-1]["messages"] if m["role"] == "user"][-1]["content"]
+    assert last_user.startswith("[Setting changed: this chat's notebook compute is now Colab T4.")
+    first_user = [m for m in specialist_requests[0]["messages"] if m["role"] == "user"][-1]["content"]
+    assert not first_user.startswith("[Setting changed")

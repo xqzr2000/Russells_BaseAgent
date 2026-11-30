@@ -410,20 +410,47 @@ async def smoke_test_notebook(inputs: list[str], outputs: list[str], ctx: ToolCo
                       attachments=[draft.attachment(workspace)])
 
 
+def checklist_items(ctx: ToolContext) -> list[str]:
+    """What the loaded skills ask a task to report, one line per item ("skill: item")."""
+    items = []
+    for name, outputs in (ctx.state.get("loaded_skills") or {}).items():
+        items += [f"{name}: {item}" for item in outputs] or [f"{name}: see its Outputs section"]
+    return items
+
+
 def skill_checklist(ctx: ToolContext) -> str:
-    """What the loaded skills ask a task to report, as a checklist before the Colab run."""
-    loaded = ctx.state.get("loaded_skills") or {}
-    if not loaded:
+    """The checklist shown after a passed smoke run; run_colab_notebook requires an answer per item."""
+    items = checklist_items(ctx)
+    if not items:
         return ""
-    lines = []
-    for name, items in loaded.items():
-        if items:
-            lines += [f"- {name}: {item}" for item in items]
-        else:
-            lines.append(f"- {name}: see its Outputs section")
-    return ("\n\nBefore run_colab_notebook, check that the notebook prints each item the skills you loaded "
-            "list under Outputs, from the full run's data. If one is missing, add or edit a cell and "
-            "smoke-run again; if one doesn't apply, say why in your answer.\n" + "\n".join(lines))
+    lines = "\n".join(f"{number}. {item}" for number, item in enumerate(items, start=1))
+    return ("\n\nBefore run_colab_notebook: the notebook must print each item the skills you loaded list "
+            "under Outputs, from the full run's data. If one is missing, add or edit a cell and smoke-run "
+            "again. Then call run_colab_notebook with skill_outputs: one entry per item, in this order, "
+            "either \"cell N\" (the authored cell that prints it) or \"n/a: why\".\n" + lines)
+
+
+SKILL_ANSWER = re.compile(r"(?:cell\s*(\d+)\b.*|n/a\s*:\s*\S.*)", re.IGNORECASE | re.DOTALL)
+
+
+def check_skill_outputs(ctx: ToolContext, draft: "ColabDraft", answers: list[str] | None) -> None:
+    items = checklist_items(ctx)
+    if not items:
+        return
+    answers = [str(answer).strip() for answer in (answers or [])]
+    problems = []
+    if len(answers) != len(items):
+        problems.append(f"skill_outputs has {len(answers)} entries; the checklist has {len(items)}")
+    for number, (item, answer) in enumerate(zip(items, answers), start=1):
+        match = SKILL_ANSWER.fullmatch(answer)
+        if not match:
+            problems.append(f'{number}: "{answer[:40]}" is neither "cell N" nor "n/a: why"')
+        elif match[1] and not 1 <= int(match[1]) <= len(draft.cells):
+            problems.append(f"{number}: there is no authored cell {match[1]} (the draft has {len(draft.cells)})")
+    if problems:
+        listing = "\n".join(f"{number}. {item}" for number, item in enumerate(items, start=1))
+        raise ToolError("Colab didn't start: answer the skills' Outputs checklist first. " + "; ".join(problems)
+                        + ". If an item isn't printed yet, add a cell and smoke-run again.\n" + listing)
 
 
 def read_execution(path: Path, source: nbformat.NotebookNode) -> tuple[nbformat.NotebookNode, str]:
@@ -454,7 +481,8 @@ def read_execution(path: Path, source: nbformat.NotebookNode) -> tuple[nbformat.
 
 
 @tool(exclusive=True, timeout=START_TIMEOUT + PREFLIGHT_TIMEOUT + JOB_TIMEOUT + STOP_TIMEOUT + 10)
-async def run_colab_notebook(inputs: list[str], outputs: list[str], ctx: ToolContext = None) -> ToolResult:
+async def run_colab_notebook(inputs: list[str], outputs: list[str], skill_outputs: list[str] | None = None,
+                             ctx: ToolContext = None) -> ToolResult:
     """Execute the saved draft on a verified Colab T4 and return its files.
 
     Only a draft that passed smoke_test_notebook, unchanged, with the same inputs and outputs.
@@ -462,6 +490,8 @@ async def run_colab_notebook(inputs: list[str], outputs: list[str], ctx: ToolCon
     Args:
         inputs: Uploaded chat paths the notebook reads, such as data/train.csv. Use [] for none.
         outputs: Filenames the notebook writes to OUTPUT_DIR (/content on Colab), such as submission.csv.
+        skill_outputs: One answer per item of the Outputs checklist from the passed smoke run, in its
+            order: "cell N" (the authored cell that prints it) or "n/a: why". [] when there is no checklist.
     """
     workspace = colab_workspace(ctx)
     draft = current_draft(ctx)
@@ -470,6 +500,7 @@ async def run_colab_notebook(inputs: list[str], outputs: list[str], ctx: ToolCon
     if draft.smoke_passed != fingerprint(draft, inputs, outputs):
         raise ToolError("Run smoke_test_notebook first, with these inputs and outputs. Colab only runs a "
                         "draft that passed a smoke run after its last change.")
+    check_skill_outputs(ctx, draft, skill_outputs)
 
     binary = shutil.which("colab")
     if not binary:

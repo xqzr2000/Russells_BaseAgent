@@ -32,7 +32,8 @@ EDA cell, which is handy for checking the plumbing.
 ### A Colab T4 run
 
 Sign in once first: [Colab setup](../setup/colab.md). Then select **Colab T4** under
-**Settings → Notebook compute**, use a real chat model, and paste a public Kaggle dataset
+**Settings → Notebook compute** (each new chat starts on Local CPU; a Colab task sent to a
+Local CPU chat gets a one-line answer saying so, and nothing runs), use a real chat model, and paste a public Kaggle dataset
 URL (or upload the data files) with the objective and the metric.
 
 1. **Look at the data.** `inspect_dataset` downloads the dataset in the Codespace (cached
@@ -48,9 +49,10 @@ URL (or upload the data files) with the objective and the metric.
    with `SMOKE = True` (a tiny subset, one short epoch) and checks that each declared
    output was written, and nothing else: an undeclared file in `OUTPUT_DIR` fails it, because
    it wouldn't come back from Colab. A passed smoke run also lists what each loaded skill asks to report
-   (its "Outputs" section), as a checklist to complete before the Colab run. A failure names the cell, in seconds, not after a Colab run.
+   (its "Outputs" section), as a numbered checklist. A failure names the cell, in seconds, not after a Colab run.
 5. **Colab run.** `run_colab_notebook` only runs a draft that passed a smoke run after its
-   last change, with the same inputs and outputs.
+   last change, with the same inputs and outputs, and only once each checklist item is answered
+   with the authored cell that prints it (`cell N`) or `n/a: why`.
 
 Each run starts a fresh Colab session, checks the assigned GPU, uploads the declared
 input files, and returns the executed notebook and the declared outputs. The runtime is

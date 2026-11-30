@@ -17,6 +17,17 @@ PID_FILE=runs/dev-server.pid
 LOG_FILE=runs/dev-server.log
 
 running() { [[ -f $PID_FILE ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; }
+# What listens on the agent API's port, e.g. 'uvicorn (pid 5893)'; empty when it's free.
+port_holder() {
+  local port=${BASEAGENT_PORT:-8000}
+  if command -v ss >/dev/null 2>&1; then
+    ss -ltnpH "sport = :$port" 2>/dev/null \
+      | sed -n 's/.*users:(("\([^"]*\)",pid=\([0-9]*\).*/\1 (pid \2)/p' | head -1
+  elif command -v lsof >/dev/null 2>&1; then
+    lsof -nP -iTCP:"$port" -sTCP:LISTEN -Fpc 2>/dev/null \
+      | awk '/^p/ {pid=substr($0, 2)} /^c/ {print substr($0, 2) " (pid " pid ")"; exit}'
+  fi
+}
 
 case "${1:-status}" in
   start)
@@ -27,6 +38,13 @@ case "${1:-status}" in
     if running; then
       echo "The chat room is already running in the background (make dev-log, make stop)."
       exit 0
+    fi
+    holder=$(port_holder)
+    if [[ -n $holder ]]; then
+      pid=${holder##*pid }
+      echo "Port ${BASEAGENT_PORT:-8000} is already in use by $holder, which isn't the background copy" \
+           "(maybe a 'make dev' in another terminal). Stop it there with Ctrl+C, or run: kill ${pid%)}"
+      exit 1
     fi
     mkdir -p runs
     # setsid + nohup: the servers outlive the shell that started them (lifecycle
@@ -47,11 +65,20 @@ case "${1:-status}" in
       [[ "${2:-}" == "--quiet" ]] || echo "Stopped the background chat room."
     elif [[ "${2:-}" != "--quiet" ]]; then
       echo "The chat room isn't running in the background."
+      holder=$(port_holder)
+      if [[ -n $holder ]]; then
+        pid=${holder##*pid }
+        echo "Port ${BASEAGENT_PORT:-8000} is in use by $holder, started some other way" \
+             "(e.g. 'make dev' in another terminal). Stop it there, or run: kill ${pid%)}"
+      fi
     fi
     rm -f "$PID_FILE"
     ;;
   status)
     if running; then echo "running (pid $(cat "$PID_FILE"))"; else echo "not running"; exit 1; fi
+    ;;
+  port)
+    port_holder
     ;;
   *)
     echo "usage: $0 {start|stop|status}" >&2
