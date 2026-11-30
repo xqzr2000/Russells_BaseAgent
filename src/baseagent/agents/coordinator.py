@@ -60,6 +60,38 @@ isn't there, ask them to drag and drop it into the chat.
 - Use `calculator` for arithmetic and `current_time` for the date or time."""
 
 
+PERCENT = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s*%")
+NUMBER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)(\s*%)?")
+FILE_NAME = re.compile(r"[\w\-.]+\.(?:ipynb|pt|pth|onnx|json|csv|tsv|parquet|xlsx|png|jpe?g|pkl|joblib|txt|md|zip)\b",
+                       re.IGNORECASE)
+
+
+def percent_supported(value: float, decimals: int, sources: str) -> bool:
+    """Whether a stated percentage matches a number in the sources, as a fraction (0.908) or a
+    percentage (90.8), within the rounding of how it was stated."""
+    tolerance = 0.5 * 10 ** -decimals + 1e-9
+    for number, percent in NUMBER.findall(sources):
+        x = float(number)
+        for candidate in ((x,) if percent else (x, x * 100) if x <= 1 else (x,)):
+            if abs(candidate - value) <= tolerance:
+                return True
+    return False
+
+
+def ungrounded(reply: str, sources: str) -> list[str]:
+    """Percentages and file names in a reply that the sources (the user's message and the tool
+    results of the turn) don't contain."""
+    claims = []
+    for match in PERCENT.finditer(reply):
+        text = match.group(1)
+        decimals = len(text.split(".")[1]) if "." in text else 0
+        if not percent_supported(float(text), decimals, sources):
+            claims.append(f"{text}%")
+    known = {name.lower() for name in FILE_NAME.findall(sources)}
+    claims += [name for name in dict.fromkeys(FILE_NAME.findall(reply)) if name.lower() not in known]
+    return list(dict.fromkeys(claims))
+
+
 @register_agent
 class CoordinatorAgent(BaseAgent):
     name = COORDINATOR_NAME
@@ -92,6 +124,18 @@ class CoordinatorAgent(BaseAgent):
 
     def system_prompt(self) -> str:
         return SYSTEM_PROMPT
+
+    def ungrounded_claims(self, text: str) -> list[str]:
+        """After a delegation, the percentages and file names Jack states must come from the
+        user's message or this turn's tool results (card-CNN run 6: he made up a whole result)."""
+        messages = self.turn_messages()
+        delegated = any(call["function"]["name"] == "delegate"
+                        for m in messages for call in m.get("tool_calls") or [])
+        if not delegated:
+            return []
+        sources = "\n".join(str(m.get("content") or "") for m in messages
+                             if m.get("role") in ("user", "tool"))
+        return ungrounded(text, sources)
 
     def get_tools(self):
         tools = [calculator, current_time, make_delegate_tool(self.subagents.available())]

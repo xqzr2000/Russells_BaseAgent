@@ -278,3 +278,53 @@ async def test_template_agent_works_when_copied():
     assert ends[0]["content"] == "Looked up 'titanic' (limit 5)."
     assert ends[1]["attachments"][0]["kind"] == "table"
     assert "template" not in AGENTS
+
+
+async def test_an_empty_reply_is_not_an_answer():
+    """Card-CNN run 6: an empty reply ended a specialist's turn as a success."""
+    agent, llm, _ = make([{"content": ""}, reply("done")])
+    result = await agent.run("go")
+    assert result.final_text == "done" and result.stop_reason == "final"
+    nudge = [m for m in llm.requests[1]["messages"] if m["role"] == "user"][-1]["content"]
+    assert nudge.startswith("Your last reply was empty") and "output limit" not in nudge
+
+
+async def test_two_empty_replies_end_the_turn_as_an_error_naming_the_output_limit():
+    agent, llm, events = make([{"content": "", "finish_reason": "length"}] * 2, max_output_tokens=4096)
+    result = await agent.run("go")
+    assert result.stop_reason == "error"
+    assert "empty reply twice" in result.final_text and "max_output_tokens = 4096" in result.final_text
+    nudge = [m for m in llm.requests[1]["messages"] if m["role"] == "user"][-1]["content"]
+    assert "cut off by the output limit" in nudge
+    assert any(e["type"] == "error" for e in events)
+
+
+class CheckedAgent(EchoAgent):
+    name = "checked-test"
+
+    def ungrounded_claims(self, text):
+        return ["91.4%"] if "91.4%" in text else []
+
+
+async def test_an_ungrounded_reply_is_sent_back_once_then_flagged():
+    llm = ScriptedLLM([reply("Exact 91.4%."), reply("Exact 91.4%, I insist.")])
+    events = []
+
+    async def emit(event):
+        events.append(event.model_dump())
+
+    agent = CheckedAgent(llm, AgentSettings(), emit=emit)
+    result = await agent.run("how did it go?")
+    note = [m for m in llm.requests[1]["messages"] if m["role"] == "user"][-1]["content"]
+    assert note.startswith("Check your reply before sending it. It states 91.4%")
+    assert result.final_text == "Exact 91.4%, I insist." and len(llm.requests) == 2  # asked once only
+    assert any(e["type"] == "warning" and "91.4%" in e["message"] for e in events)
+
+
+def test_jacks_grounding_check_reads_numbers_the_way_the_tools_print_them():
+    from baseagent.agents.coordinator import ungrounded
+
+    tools = ("Test exact-card accuracy: 0.9076923 n= 260\nSuit accuracy: 98.46%\n"
+             "Files ready for the user to download below your reply: analysis.ipynb, card_cnn.pt")
+    assert ungrounded("Exact 90.8%, suit 98.5%, 91%; analysis.ipynb and card_cnn.pt", tools) == []
+    assert ungrounded("Exact 91.4%; cards_cnn_colab.ipynb", tools) == ["91.4%", "cards_cnn_colab.ipynb"]

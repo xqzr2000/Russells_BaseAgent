@@ -46,6 +46,18 @@ Emit = Callable[[BaseModel], Awaitable[None]]
 
 NO_MODEL = "none"  # TurnStart.model for a reply_without_model turn
 
+EMPTY_REPLY_NUDGE = (
+    "Your last reply was empty: no text and no tool call. Continue: call the next tool, or write "
+    "your answer."
+)
+CUT_OFF_NOTE = (" It was cut off by the output limit, likely while reasoning: keep the reasoning "
+                "short and write the next tool call or the answer.")
+GROUNDING_NOTE = (
+    "Check your reply before sending it. It states {claims}, which doesn't appear in what the user "
+    "or the tools said in this turn. Rewrite it using only what they returned; if a result is "
+    "missing or a step failed, say so instead of filling it in."
+)
+
 NO_TOOL_CALL_NUDGE = (
     "Your last response neither called a tool nor finished the task. "
     "Continue by calling one of the available tools."
@@ -152,6 +164,22 @@ class BaseAgent:
     async def close(self) -> None:
         """Release resources acquired in ``setup``."""
 
+    def ungrounded_claims(self, text: str) -> list[str]:
+        """Statements in a final reply that this turn's input and tool results don't support.
+
+        Empty by default; an agent that reports other agents' results (the coordinator) checks
+        them, and the loop asks the model once to correct its reply.
+        """
+        return []
+
+    def turn_messages(self) -> list[dict[str, Any]]:
+        """This turn's messages so far, from the user's message on."""
+        history, message = self.memory.history, getattr(self, "_turn_message", None)
+        for index in range(len(history) - 1, -1, -1):  # by content: compaction moves positions
+            if history[index].get("role") == "user" and history[index].get("content") == message:
+                return history[index:]
+        return history
+
     def is_final(self, message: dict[str, Any]) -> bool:
         """A turn ends when the model replies without calling a tool."""
         return not message.get("tool_calls")
@@ -231,6 +259,8 @@ class BaseAgent:
         await self.emit(ev.TurnStart(turn=turn, user_message=user_message,
                                      model=self.settings.model, agent=self.name, via=via))
         self.memory.add({"role": "user", "content": user_message})
+        self._turn_message = user_message  # this turn's messages start here (see turn_messages)
+        empty_replies, reviewed = 0, False
 
         steps, usage, final_text, stop_reason = 0, ev.Usage(), "", "final"
         tool_schemas = [t.schema() for t in self._tools.values()] or None
@@ -264,7 +294,31 @@ class BaseAgent:
                                                 arguments=c["function"]["arguments"]) for c in calls],
                 ))
 
+                if not calls and not action["content"].strip():
+                    # Card-CNN run 6: an empty reply ended the specialist's turn as a success.
+                    empty_replies += 1
+                    cut_off = response.finish_reason == "length"
+                    if empty_replies >= 2:
+                        stop_reason = "error"
+                        final_text = "(The model returned an empty reply twice" + (
+                            f": it hit its output limit (max_output_tokens = "
+                            f"{self.settings.max_output_tokens}) before writing anything" if cut_off else "") + ".)"
+                        await self.emit(ev.Error(turn=turn, message=final_text))
+                        break
+                    self.memory.add({"role": "user",
+                                     "content": EMPTY_REPLY_NUDGE + (CUT_OFF_NOTE if cut_off else "")})
+                    continue
                 if self.is_final(action):
+                    claims = self.ungrounded_claims(action["content"])
+                    if claims and not reviewed:
+                        # Card-CNN run 6: Jack stated results no tool had returned.
+                        reviewed = True
+                        self.memory.add({"role": "user",
+                                         "content": GROUNDING_NOTE.format(claims=", ".join(claims))})
+                        continue
+                    if claims:
+                        await self.emit(ev.Warning(turn=turn, message="Not found in this turn's tool "
+                                                   "results: " + ", ".join(claims)))
                     final_text = action["content"]
                     break
                 if not calls:

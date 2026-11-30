@@ -141,11 +141,17 @@ async def delegate(agent: str, task: str, ctx: ToolContext) -> ToolResult:
     files = specialist.output_files()
 
     status = "" if result.stop_reason == "final" else f", stopped: {result.stop_reason}"
-    parts = [f"`{agent}` finished ({result.steps} steps{status}).", result.final_text]
+    answer = result.final_text.strip()
+    # Card-CNN run 6: an empty answer came back as a success, and Jack made up a result.
+    failed = result.stop_reason != "final" or not answer
+    parts = [f"`{agent}` finished ({result.steps} steps{status}).",
+             answer or "It returned no answer, so there are no results from this delegation."]
+    if failed:
+        parts.append("Tell the user this failed and what came back; don't fill in results.")
     if files:
         names = ", ".join(f.title or "file" for f in files)
         parts.append(f"Files ready for the user to download below your reply: {names}")
-    return ToolResult("\n\n".join(parts), attachments=files, is_error=result.stop_reason == "error")
+    return ToolResult("\n\n".join(parts), attachments=files, is_error=failed)
 
 
 def make_delegate_tool(options: dict[str, type["BaseAgent"]]) -> Tool:

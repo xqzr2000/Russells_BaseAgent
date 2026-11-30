@@ -18,6 +18,10 @@ Adding a specialist needs no change to Jack: any agent with `delegatable = True`
 in his `delegate` tool, and any with `handoff_target = True` in `handoff`. See
 [adding an agent](../adding-an-agent.md).
 
+After a delegation, every percentage and file name in Jack's reply must appear in the user's
+message or the tool results of that turn; if one doesn't, he's asked once to rewrite the reply, and
+a warning shows if it still doesn't. An empty or failed specialist answer comes back as an error.
+
 A failed or blocked delegation is reported to the user, not resent: the `delegate` tool refuses
 a third delegation to the same specialist in one reply.
 
