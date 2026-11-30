@@ -99,7 +99,8 @@ def start_colab_notebook(title: str, kaggle_source: str | None = None, ctx: Tool
     """Start a new draft for a Colab notebook. It will be filled one cell at a time.
 
     Args:
-        title: A short notebook title, such as Full-card CNN baseline.
+        title: A short title that names the task, not the design (which can still change), such
+            as Playing-card classifier.
         kaggle_source: The public Kaggle dataset URL or owner/dataset handle, if the user supplied one.
             The notebook gets a download cell and a dataset_root variable automatically.
     """
@@ -302,6 +303,13 @@ def current_draft(ctx: ToolContext) -> ColabDraft:
     return draft
 
 
+def undeclared_files(output_dir: Path, outputs: list[str]) -> list[str]:
+    """Files under OUTPUT_DIR that aren't declared outputs (only declared files come back)."""
+    declared = set(outputs) | {"analysis.ipynb"}
+    return sorted(str(path.relative_to(output_dir)) for path in output_dir.rglob("*")
+                  if path.is_file() and str(path.relative_to(output_dir)) not in declared)
+
+
 @tool(exclusive=True, timeout=SMOKE_TIMEOUT + DOWNLOAD_TIMEOUT + 60)
 async def smoke_test_notebook(inputs: list[str], outputs: list[str], ctx: ToolContext = None) -> ToolResult:
     """Run the whole draft here on CPU with SMOKE = True: the check before Colab.
@@ -362,6 +370,12 @@ async def smoke_test_notebook(inputs: list[str], outputs: list[str], ctx: ToolCo
     if missing:
         raise ToolError(f"The smoke run finished, but OUTPUT_DIR has no {', '.join(missing)}. Write each "
                         "declared output to OUTPUT_DIR / filename, also when SMOKE is True.")
+    extra = undeclared_files(output_dir, outputs)
+    if extra:
+        shown = ", ".join(extra[:10]) + (f" and {len(extra) - 10} more" if len(extra) > 10 else "")
+        raise ToolError(f"The smoke run wrote files to OUTPUT_DIR that aren't declared outputs, so they "
+                        f"would not come back from Colab: {shown}. Add each file to return to outputs; "
+                        "write caches and intermediate files under /tmp instead.")
     draft.smoke_passed = fingerprint(draft, inputs, outputs)
     elapsed = time.monotonic() - started
     found = f" Outputs written: {', '.join(dict.fromkeys(outputs))}." if outputs else ""

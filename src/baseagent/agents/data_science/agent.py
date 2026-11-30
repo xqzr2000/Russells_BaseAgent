@@ -43,8 +43,10 @@ test once, at the end.
 - Start with the simplest sensible baseline and a metric that fits the problem. Report \
 test results with the test size, and don't call differences smaller than the noise real.
 - Skills: before work a skill in the catalog covers, load it with invoke_skill and follow \
-it. In your final answer, name the skills you used ("From the data-splitting skill: ...") \
-and mark other method advice as general knowledge, not from a skill."""
+it. A skill's Outputs section lists what to report: produce each item (in a notebook, print \
+it) and report it, or say in your final answer why not. In your final answer, name the \
+skills you used ("From the data-splitting skill: ...") and mark other method advice as \
+general knowledge, not from a skill."""
 DATA_FILE = re.compile(r"[\w\-.]+\.(?:csv|tsv|txt|json|xlsx?|parquet)\b", re.IGNORECASE)
 
 SYSTEM_PROMPT = f"""\
@@ -137,6 +139,9 @@ actually used.
 assume a GPU. Colab already has torch, torchvision, numpy, pandas, scikit-learn and Pillow: \
 don't install them.
 - Put training on a time budget and print each stage's duration.
+- Every printed label must be true in both the smoke run and the full run: don't call full-run \
+numbers "SMOKE subset". The notebook title names the task ("Playing-card classifier"), \
+not the design; describe the design in the cells and your answer.
 - Don't add fallback downloads, credential files or API keys. If Kaggle denies access, \
 explain that and ask the user to resolve it on Kaggle.
 - Don't use model files that ship with a dataset unless the task asks for them.
@@ -153,7 +158,8 @@ map) in a fresh session: it may use functions, classes and UPPER_CASE constants 
 earlier, nothing built from data or training. The notebook runs unattended: demo it on an \
 example from the data.
 - Report metrics, trained models and completed execution only after a successful Colab \
-run; smoke-run numbers come from a tiny subset. If blocked, explain the exact blocker and \
+run; smoke-run numbers come from a tiny subset. List as downloads only the files \
+run_colab_notebook returned. If blocked, explain the exact blocker and \
 say the attached file is an unexecuted draft.
 """
 

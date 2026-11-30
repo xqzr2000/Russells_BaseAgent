@@ -46,7 +46,8 @@ URL (or upload the data files) with the objective and the metric.
    Kaggle, `dataset_root`. A cell that reassigns them is refused.
 4. **Smoke run.** `smoke_test_notebook` runs every cell from the top on the Codespace CPU
    with `SMOKE = True` (a tiny subset, one short epoch) and checks that each declared
-   output was written. A failure names the cell, in seconds, not after a Colab run.
+   output was written, and nothing else: an undeclared file in `OUTPUT_DIR` fails it, because
+   it wouldn't come back from Colab. A failure names the cell, in seconds, not after a Colab run.
 5. **Colab run.** `run_colab_notebook` only runs a draft that passed a smoke run after its
    last change, with the same inputs and outputs.
 
