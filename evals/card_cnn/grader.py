@@ -135,7 +135,8 @@ JOKER_COUNT = re.compile(r"(\d+)\s+jokers?\b|\bjokers?\b\D{0,20}?(\d+)", re.IGNO
 
 
 def check_counts(text: str, cell_texts: list[str], spec: Spec, grade: Grade) -> None:
-    joker_lines = [line for line in text.splitlines() if "joker" in line.lower()]
+    # Run 5 printed "excluded (non-standard) per split: {'test': 5, 'train': 115, 'valid': 5}".
+    joker_lines = [line for line in text.splitlines() if re.search(r"joker|exclu", line, re.IGNORECASE)]
     found = [line for line in joker_lines if spec.jokers in numbers(line) or sum(numbers(line)) == spec.jokers]
     per_split = [t for t in cell_texts  # e.g. "train: 7624 images, 115 jokers" on one line per split
                  if sum(int(a or b) for a, b in JOKER_COUNT.findall(t)) == spec.jokers]
@@ -403,14 +404,19 @@ import contextlib, io, json, sys
 from IPython.core.interactiveshell import InteractiveShell
 shell = InteractiveShell.instance()
 setup, cell = json.loads(sys.argv[1]), json.loads(sys.argv[3])
-for chunk in setup:
+skipped = []  # definitions that need the data, and statements of the predict() cell that failed
+for number, chunk in enumerate(setup):
     chunk = "\n".join(line for line in chunk.splitlines() if not line.lstrip().startswith("%matplotlib"))
-    result = shell.run_cell(chunk, silent=True)
+    with contextlib.redirect_stdout(io.StringIO()):
+        result = shell.run_cell(chunk, silent=True)
     if not result.success:
         error = result.error_in_exec or result.error_before_exec
-        print(json.dumps({"error": f"while defining: {type(error).__name__}: {error}"}))
-        sys.exit(0)
-skipped = []  # statements of the predict() cell that failed, e.g. demo lines
+        if number < int(sys.argv[4]):  # BaseAgent's own cells must run
+            print(json.dumps({"error": f"while running the setup: {type(error).__name__}: {error}"}))
+            sys.exit(0)
+        # Run 5: a definition built from the data (KeyError: 'valid'). Skip it: predict() fails
+        # later, naming it, only if it needs it.
+        skipped.append(f"definition {chunk.splitlines()[0][:60]!r}: {type(error).__name__}: {error}")
 for statement in cell:
     with contextlib.redirect_stdout(io.StringIO()):
         result = shell.run_cell(statement, silent=True)
@@ -458,7 +464,7 @@ def check_inference(notebook, outputs: Path, image: Path | None, grade: Grade) -
     env = {**os.environ, "BASEAGENT_OUTPUT_DIR": str(outputs), "MPLBACKEND": "Agg"}
     try:
         run = subprocess.run([sys.executable, "-c", INFERENCE, json.dumps(setup), str(image),
-                              json.dumps(statements(cell) if cell else [])],
+                              json.dumps(statements(cell) if cell else []), str(len(harness))],
                              capture_output=True, text=True, timeout=INFERENCE_TIMEOUT, env=env, cwd=outputs)
         answer = json.loads(run.stdout.strip().splitlines()[-1])
     except subprocess.TimeoutExpired:
@@ -469,7 +475,7 @@ def check_inference(notebook, outputs: Path, image: Path | None, grade: Grade) -
         return
     skipped = answer.get("skipped") or []
     if "error" in answer:
-        cause = f" (skipped in its cell: {skipped[0][:160]})" if skipped else ""
+        cause = f" (skipped: {'; '.join(item[:160] for item in skipped[:2])})" if skipped else ""
         grade.add("inference", False, answer["error"][:200] + cause + " - predict() must work from the "
                   "saved files alone: the notebook's functions, classes and constants, plus its own cell")
         return
@@ -479,9 +485,11 @@ def check_inference(notebook, outputs: Path, image: Path | None, grade: Grade) -
         grade.add("inference", False, f"predict() returned {answer['value'][:80]} with no 'rank of suit'")
     else:
         card = said.group(0).lower()
+        defs = [s for s in skipped if s.startswith("definition ")]
         grade.add("inference", True, f"{image.parent.name}/{image.name} -> {card}"
                   + (" (correct)" if card == true else f" (true: {true})" if true in CARDS else "")
-                  + (f"; {len(skipped)} statement(s) in its cell skipped" if skipped else ""))
+                  + (f"; {len(skipped) - len(defs)} statement(s) in its cell skipped" if len(skipped) > len(defs) else "")
+                  + (f"; {len(defs)} definition(s) that need the data skipped" if defs else ""))
 
 
 def grade_notebook(path: Path, outputs: Path, image: Path | None, spec: Spec = Spec()) -> Grade:

@@ -180,7 +180,7 @@ def test_a_failed_load_in_the_predict_cell_is_named(tmp_path):
     (out / "card_cnn.pt").unlink()
     result = next(r for r in card_cnn.grade_notebook(notebook, out, image).results if r.name == "inference")
     assert result.status == "FAIL"
-    assert "labels_inf" in result.detail and "skipped in its cell" in result.detail
+    assert "labels_inf" in result.detail and "skipped:" in result.detail
     assert "FileNotFoundError" in result.detail
 
 
@@ -264,3 +264,26 @@ def test_run_3_shapes_pass(tmp_path):
     assert results["metrics"].status == "PASS", results["metrics"].detail
     assert results["metrics"].detail == "exact 0.938, rank 0.950, suit 0.985"
     assert results["mistakes"].status == "PASS" and results["interval"].status == "PASS"
+
+
+def test_run_5_shapes_pass(tmp_path):
+    """Run 5 (2026-11-29): jokers printed as "excluded (non-standard) per split", and a definition
+    built from the data (KeyError: 'valid') that predict() doesn't need."""
+    extra = "\nSPLIT_SIZES = {'train': 7509}\nN_VALID = SPLIT_SIZES['valid']"
+    notebook, out, image = build(tmp_path, extra_code=extra)
+    nb = nbformat.read(notebook, as_version=4)
+    first = next(c for c in nb.cells if c.metadata.get("baseagent_cell") == 1)
+    first.outputs = [stream("excluded (non-standard) per split: {'test': 5, 'train': 115, 'valid': 5}")]
+    nbformat.write(nb, notebook)
+    results = {r.name: r for r in card_cnn.grade_notebook(notebook, out, image).results}
+    assert results["jokers"].status == "PASS", results["jokers"].detail
+    assert results["inference"].status == "PASS", results["inference"].detail
+    assert "1 definition(s) that need the data skipped" in results["inference"].detail
+
+
+def test_predict_that_needs_a_skipped_definition_still_fails(tmp_path):
+    needs = PREDICT.replace("names = json.loads", "assert N_VALID\n    names = json.loads")
+    notebook, out, image = build(tmp_path, extra_code="\nSPLIT_SIZES = {'train': 7509}\nN_VALID = SPLIT_SIZES['valid']",
+                                 predict=needs)
+    result = next(r for r in card_cnn.grade_notebook(notebook, out, image).results if r.name == "inference")
+    assert result.status == "FAIL" and "N_VALID" in result.detail and "definition" in result.detail
