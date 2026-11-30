@@ -64,20 +64,46 @@ Details: [Codespaces setup](docs/setup/codespaces.md) · [Colab T4 setup](docs/s
 
 ```
 src/baseagent/
-  core/            the framework: agent loop, LLM clients, tools, events, memory, skills, delegation, handoff
-  agents/          coordinator.py · general.py · chess_coach/ · data_science/ · _template.py
-  server/          FastAPI: sessions, SSE stream, uploads, chess endpoints
-  sandbox/         locked-down Docker code runner (for the planned Claude Code sandbox)
-web/               the chat room (React + Vite)
-tests/             offline tests, mirroring src/
-evals/             graders for real agent runs, one folder per case
-showcase/          each task the agent was built around: task, harness, results, build log
-docs/              architecture, adding an agent, per-agent docs, setup, roadmap
-skills/            public SKILL.md playbooks
-knowledge/         private skills submodule (empty without access)
-packages/          agent-sandbox-runtime (Docker sandboxes)
-docker/runner/     the code runner's image
-scripts/           dev and background-start scripts
+  core/
+    agent.py               ReAct loop, step limits, and tool execution
+    llm.py                 OpenAI Chat Completions client and offline chat model
+    tools.py               function schemas and argument validation
+    builtin_tools.py       shared tools, including the calculator and clock
+    memory.py              conversation history and context compaction
+    events.py              streamed agent events and token usage
+    skills.py              skill discovery and loading
+    delegation.py          runs a specialist task in its own context
+    handoff.py             switches the active agent in a chat
+    workspace.py           per-chat files and output paths
+  agents/
+    coordinator.py         Jack, the default agent
+    general.py             general assistant for trying the loop
+    chess_coach/           chess lessons, board state, and Stockfish hints
+    data_science/          Jupyter notebooks and Colab T4 runs
+    _template.py           starting point for a new agent
+  server/
+    app.py                 FastAPI routes for streaming, uploads, and chess
+    sessions.py            chat sessions and settings
+  sandbox/                 integration with the locked-down Docker runner
+web/src/
+  App.tsx                  React chat room
+  api.ts                   HTTP and event-stream client
+  components/              settings, chat history, turn views, and chess board
+tests/                     offline tests for the framework, agents, server, runner, and grader
+evals/card_cnn/             grader for executed card-classifier notebooks
+showcase/
+  BUILD_LOG.md             dated project changes
+  01-card-cnn/             task brief, harness changes, and results
+docs/                      architecture, agent guides, setup, and roadmap
+skills/                    public SKILL.md playbooks
+knowledge/                 private skills submodule
+packages/
+  agent-sandbox-runtime/   reusable Docker sandbox package and its tests
+docker/runner/             Dockerfile for the sandbox image
+scripts/                   development server and background startup
+.devcontainer/             GitHub Codespaces setup
+Makefile                   development, test, and build commands
+pyproject.toml             Python project metadata and dependencies
 ```
 
 Start with [the architecture](docs/architecture.md), or build your own agent with [adding an agent](docs/adding-an-agent.md).
