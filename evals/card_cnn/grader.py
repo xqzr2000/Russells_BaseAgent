@@ -213,6 +213,12 @@ def check_label_map(path: Path, grade: Grade) -> None:
         grade.add("label map", True, "52 cards, parts consistent")
 
 
+def words(text: str) -> str:
+    """Underscores as spaces: run 3 printed "rank_acc 0.95 suit_acc 0.98", and `_` is a word
+    character, so rank_acc matched neither "rank" nor "acc"."""
+    return text.replace("_", " ")
+
+
 def test_lines(cell_texts: list[str]) -> list[str]:
     """Lines that report test results: they say "test", or follow such a line in the same cell
     output and report an accuracy without naming another split (e.g. "Test exact-card
@@ -221,7 +227,7 @@ def test_lines(cell_texts: list[str]) -> list[str]:
     lines = []
     for text in cell_texts:
         in_test = False
-        for line in text.splitlines():
+        for line in words(text).splitlines():
             if re.search(r"\btest\b", line, re.IGNORECASE):
                 in_test = True
                 lines.append(line)
@@ -267,7 +273,7 @@ def first_line(lines: list[str]) -> str:
 def check_skill_outputs(text: str, grade: Grade) -> None:
     """The reports the skills' "Outputs" sections ask for: a mistake breakdown (composite-labels)
     and an interval on test metrics (data-splitting)."""
-    lines = text.splitlines()
+    lines = words(text).splitlines()
     counted = [line for line in lines if MISTAKE.search(line) and re.search(r"\d", line)]
     rank = [line for line in counted if re.search(r"\brank\b", line, re.IGNORECASE)]
     suit = [line for line in counted if re.search(r"\bsuit\b", line, re.IGNORECASE)]

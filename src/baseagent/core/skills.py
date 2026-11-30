@@ -27,7 +27,7 @@ from pathlib import Path
 
 import yaml
 
-from baseagent.core.tools import Tool, ToolError, tool
+from baseagent.core.tools import Tool, ToolContext, ToolError, tool
 
 LOGGER = logging.getLogger(__name__)
 SCENARIO = re.compile(r'^\s*[-*]\s+\*\*"?(.+?)"?\*\*', re.MULTILINE)
@@ -45,11 +45,43 @@ class Skill:
     scenarios: str = ""
 
     @property
+    def outputs(self) -> list[str]:
+        """The items of the skill's "Outputs" section (e.g. "## Outputs and how to read them"):
+        what a task that uses the skill should report. Top-level bullets, or the first lines."""
+        return outputs_of(self.content)
+
+    @property
     def metadata(self) -> str:
         lines = [f"name: {self.name}", f"description: {self.description}"]
         if self.scenarios:
             lines.append(f"scenarios: {self.scenarios}")
         return "\n".join(lines)
+
+
+HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
+BULLET = re.compile(r"^(?:[-*+]|\d+[.)])\s+(.*)$")
+MAX_OUTPUT_ITEMS = 8
+
+
+def outputs_of(content: str) -> list[str]:
+    lines, items, level = content.splitlines(), [], None
+    for line in lines:
+        heading = HEADING.match(line)
+        if heading:
+            if level is not None and len(heading[1]) <= level:
+                break  # the next section at the same or a higher level
+            if level is None and heading[2].strip().lower().startswith("outputs"):
+                level = len(heading[1])
+            continue
+        if level is None or not line.strip():
+            continue
+        bullet = BULLET.match(line)  # top-level only: indented lines explain an item
+        if bullet:
+            items.append(bullet[1].strip())
+        elif not items and not line.startswith((" ", "\t", "|", "```")):
+            items.append(line.strip())
+    cleaned = [re.sub(r"\*\*|__|`", "", item) for item in items]
+    return [item if len(item) <= 160 else item[:157] + "..." for item in cleaned[:MAX_OUTPUT_ITEMS]]
 
 
 def parse_frontmatter(text: str, source: Path, keys: tuple[str, ...] = ("name", "description")) -> dict[str, str]:
@@ -186,7 +218,7 @@ class SkillLibrary:
         library = self
 
         @tool(name="invoke_skill")
-        def invoke_skill(name: str) -> str:
+        def invoke_skill(name: str, ctx: ToolContext = None) -> str:
             """Load a skill's full instructions. Call this before work the skill covers.
 
             Args:
@@ -197,6 +229,8 @@ class SkillLibrary:
                 raise ToolError(
                     f"Unknown skill {name!r}. Available: {', '.join(library.skills) or '(none)'}."
                 )
+            if ctx is not None:  # tools such as the smoke run turn these into a checklist
+                ctx.state.setdefault("loaded_skills", {})[skill.name] = skill.outputs
             return skill.content
 
         return invoke_skill
