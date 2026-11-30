@@ -2,6 +2,13 @@
 
 Newest first. Task entries link their folder; PR numbers link the code.
 
+## 2026-11-30 · Card classifier run 7
+
+- First run on GPT-6 Luna: 11/11 grader checks on the first try, scores in line with runs
+  1–2, and Jack reported only verified numbers. The accuracies didn't reach him because the
+  Colab result cut each cell's output to its first 800 characters; now it keeps the end of
+  each cell, where results print. [Task 01 results](01-card-cnn/RESULTS.md)
+
 ## 2026-11-30 · GPT-6 only
 
 - BaseAgent now uses only GPT-6 Luna, GPT-6.2 Sol and GPT-6.2 Astra. The server refuses any

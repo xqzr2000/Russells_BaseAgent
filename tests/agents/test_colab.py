@@ -66,6 +66,10 @@ elif command == "exec":
         training.outputs = [nbformat.v4.new_output(
             "error", ename="ValueError", evalue="test training failure", traceback=[],
         )]
+    elif mode == "long_log":  # an epoch log, then the metrics last (card-CNN run 7)
+        log = "".join(f"epoch {i:3d}: train loss 0.{i:04d}, val acc 0.{i:04d}\\n" for i in range(300))
+        training.outputs = [nbformat.v4.new_output(
+            "stream", name="stdout", text=log + "Test exact accuracy: 0.908 ± 0.035\\n")]
     else:
         training.outputs = [nbformat.v4.new_output("stream", name="stdout", text="Validation score: 0.75\\n")]
     cells[-1].outputs = [nbformat.v4.new_output(
@@ -698,3 +702,28 @@ def test_an_empty_specialist_answer_is_an_error_and_jack_cannot_invent_results(t
     assert note.startswith("Check your reply before sending it.")
     assert "91.4%" in note and "cards_cnn_colab.ipynb" in note
     assert events[-1]["final_text"] == "The data scientist returned no answer, so there are no results yet."
+
+
+@pytest.mark.asyncio
+async def test_metrics_printed_after_a_long_log_reach_the_agent(fake_colab, tmp_path):
+    """Card-CNN run 7: each cell's output was cut to its first 800 characters, hiding the metrics."""
+    (fake_colab / "mode").write_text("long_log")
+    ctx = tool_context(tmp_path)
+    stage_draft(ctx)
+    result = await run_colab_notebook.handler(**ARGUMENTS, ctx=ctx)
+    assert "Test exact accuracy: 0.908 ± 0.035" in result.content
+    assert "epoch   0" in result.content and "characters of this cell's output omitted" in result.content
+    assert "(authored cell 1)" in result.content
+
+
+def test_cell_output_keeps_mostly_the_end_and_checklist_cells_get_more_room():
+    from baseagent.agents.data_science.colab import (CELL_SUMMARY_CHARS, CHECKLIST_CELL_CHARS,
+                                                     checklist_cells, clip_cell_output)
+
+    text = "start\n" + "x" * 10_000 + "\nTest accuracy 0.91"
+    clipped = clip_cell_output(text, CELL_SUMMARY_CHARS)
+    assert clipped.startswith("start") and clipped.endswith("Test accuracy 0.91")
+    assert len(clipped) < CELL_SUMMARY_CHARS + 100 < CHECKLIST_CELL_CHARS
+    assert clip_cell_output("short", 10) == "short"
+    assert checklist_cells(["cell 7 prints it", "Cell 3", "n/a: no test split"]) == {3, 7}
+    assert checklist_cells(None) == set()

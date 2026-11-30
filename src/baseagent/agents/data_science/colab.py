@@ -453,7 +453,36 @@ def check_skill_outputs(ctx: ToolContext, draft: "ColabDraft", answers: list[str
                         + ". If an item isn't printed yet, add a cell and smoke-run again.\n" + listing)
 
 
-def read_execution(path: Path, source: nbformat.NotebookNode) -> tuple[nbformat.NotebookNode, str]:
+# How much of each cell's printed output the agent sees after a Colab run. Results usually
+# come last (a training log, then the test metrics), so a long output keeps a little of
+# its start and most of its end. Cells the Outputs checklist names get more room.
+# (Card-CNN run 7: a first-800-characters cut hid the metrics from the agent.)
+CELL_SUMMARY_CHARS = 1200
+CHECKLIST_CELL_CHARS = 3000
+SUMMARY_CHARS = 9000
+
+
+def clip_cell_output(text: str, limit: int) -> str:
+    """Keep a quarter of the limit from the start and the rest from the end."""
+    if len(text) <= limit:
+        return text
+    head = limit // 4
+    tail = limit - head
+    return f"{text[:head]}\n[... {len(text) - head - tail} characters of this cell's output omitted ...]\n{text[-tail:]}"
+
+
+def checklist_cells(answers: list[str] | None) -> set[int]:
+    """Authored cell numbers named in skill_outputs ("cell 7 prints ...")."""
+    cells = set()
+    for answer in answers or []:
+        match = SKILL_ANSWER.fullmatch(str(answer).strip())
+        if match and match[1]:
+            cells.add(int(match[1]))
+    return cells
+
+
+def read_execution(path: Path, source: nbformat.NotebookNode,
+                   key_cells: set[int] | None = None) -> tuple[nbformat.NotebookNode, str]:
     try:
         notebook = nbformat.read(path, as_version=4)
         nbformat.validate(notebook)
@@ -473,11 +502,19 @@ def read_execution(path: Path, source: nbformat.NotebookNode) -> tuple[nbformat.
             raise ToolError(f"Colab cell {index}{location} failed: {error.ename}: {error.evalue[:400]}\n"
                             f"{result.text()[-1400:]}")
         cell.execution_count = index
-        if result.text():
-            observations.append(f"Cell {index}: {result.text()[:800]}")
+        text = result.text()
+        if text:
+            number = cell.metadata.get("baseagent_cell")
+            key = number is not None and number in (key_cells or set())
+            label = f"Cell {index}" + (f" (authored cell {number})" if number is not None else "")
+            observations.append(f"{label}: " + clip_cell_output(
+                text, CHECKLIST_CELL_CHARS if key else CELL_SUMMARY_CHARS))
     if CellResult(None, marker.outputs).text() != END_MARKER:
         raise ToolError("Colab did not complete the notebook.")
-    return notebook, "\n\n".join(observations)[-5000:]
+    summary = "\n\n".join(observations)
+    if len(summary) > SUMMARY_CHARS:  # drop from the start: setup output matters least
+        summary = "[... earlier cell output omitted ...]\n" + summary[-SUMMARY_CHARS:]
+    return notebook, summary
 
 
 @tool(exclusive=True, timeout=START_TIMEOUT + PREFLIGHT_TIMEOUT + JOB_TIMEOUT + STOP_TIMEOUT + 10)
@@ -544,7 +581,8 @@ async def run_colab_notebook(inputs: list[str], outputs: list[str], skill_output
                 nbformat.write(source, directory / "analysis.ipynb")
                 await ctx.progress(f"Running the notebook on {hardware}")
                 await cli(binary, directory, name, "exec", "-f", "analysis.ipynb", "--timeout", "0")
-                notebook, summary = read_execution(directory / "analysis_output.ipynb", source)
+                notebook, summary = read_execution(directory / "analysis_output.ipynb", source,
+                                                   checklist_cells(skill_outputs))
 
                 await ctx.progress("Retrieving the Colab notebook and outputs")
                 ready = directory / "results"
