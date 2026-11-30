@@ -19,6 +19,14 @@ if [[ -n "${CODESPACE_NAME:-}" && -n "${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN
 else
   echo "Chat room: open port 5173 (port 8000 is the agent API)."
 fi
+holder=$(bash scripts/background.sh port)
+if [[ -n $holder ]]; then
+  pid=${holder##*pid }
+  echo "Port 8000 is already in use by $holder. Stop that copy first (Ctrl+C in its terminal," \
+       "or run: kill ${pid%)}), then run make dev again." >&2
+  trap - EXIT  # nothing started yet; a plain exit, not 'kill 0' on the whole group (and make)
+  exit 1
+fi
 uv run uvicorn baseagent.server.app:app --host 0.0.0.0 --port 8000 \
   --reload --reload-dir src --reload-dir skills &
 (cd web && npm run dev) &

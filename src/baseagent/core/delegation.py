@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
 DELEGATE_TIMEOUT = 2700.0  # a whole sub-agent run, not one call (Colab work: probe, smoke runs, 15-min run)
 INHERITED_SETTINGS = ("model", "reasoning_effort", "temperature", "notebook_runtime")
+MAX_DELEGATIONS_PER_TURN = 2  # per specialist, in one reply of the parent
 
 DELEGATE_DESCRIPTION = """\
 Give a specialist a task and wait for its summary. It can't see this chat, so make the task \
@@ -115,6 +116,16 @@ async def delegate(agent: str, task: str, ctx: ToolContext) -> ToolResult:
         raise ToolError("This agent cannot delegate.")
     if not task.strip():
         raise ToolError("task is empty.")
+    # Card-CNN run 4: Jack resent the same blocked task six times in one reply.
+    counts = ctx.state.setdefault("delegations_this_turn", {})
+    if counts.get("turn") != ctx.turn:
+        counts.clear()
+        counts["turn"] = ctx.turn
+    if counts.get(agent, 0) >= MAX_DELEGATIONS_PER_TURN:
+        raise ToolError(f"You have already delegated to {agent} {MAX_DELEGATIONS_PER_TURN} times in this "
+                        "reply. Don't delegate again: tell the user what came back, what failed and what "
+                        "they can do, and let them decide.")
+    counts[agent] = counts.get(agent, 0) + 1
     specialist = pool.get(agent)
 
     async def forward(event: BaseModel) -> None:

@@ -18,6 +18,9 @@ Adding a specialist needs no change to Jack: any agent with `delegatable = True`
 in his `delegate` tool, and any with `handoff_target = True` in `handoff`. See
 [adding an agent](../adding-an-agent.md).
 
+A failed or blocked delegation is reported to the user, not resent: the `delegate` tool refuses
+a third delegation to the same specialist in one reply.
+
 Jack never runs code or reads data himself. The specialist's own summary stays in a
 collapsed tool panel the user may never open, so Jack's reply is what they read.
 

@@ -47,6 +47,10 @@ it. A skill's Outputs section lists what to report: produce each item (in a note
 it) and report it, or say in your final answer why not. In your final answer, name the \
 skills you used ("From the data-splitting skill: ...") and mark other method advice as \
 general knowledge, not from a skill."""
+COLAB_WORDS = re.compile(r"\b(colab|t4|gpu|cuda)\b", re.IGNORECASE)
+LOCAL_COLAB_REPLY = ("This chat's notebook compute is Local CPU, so I can't run Colab here. Switch "
+                     "Settings \u2192 Notebook compute to Colab T4 and send the task again. Nothing was run.")
+RUNTIME_NAMES = {"colab-t4": "Colab T4", "local": "Local CPU"}
 DATA_FILE = re.compile(r"[\w\-.]+\.(?:csv|tsv|txt|json|xlsx?|parquet)\b", re.IGNORECASE)
 
 SYSTEM_PROMPT = f"""\
@@ -95,7 +99,9 @@ from your outputs. The notebook is saved automatically; don't paste its contents
 
 
 COLAB_PROMPT = f"""\
-You are a data scientist building a notebook that runs on a Colab T4. You can't run cells \
+You are a data scientist building a notebook that runs on a Colab T4. This chat's notebook \
+compute is Colab T4, so the Colab tools work; if an earlier message said Colab was off, the \
+setting has changed since. You can't run cells \
 one by one: you write the draft, check it with a smoke run on this machine's CPU, and only \
 then run it on Colab (one run, at most 15 minutes, including the data download).
 
@@ -122,8 +128,9 @@ When SMOKE is True the notebook must use a tiny subset (a few examples per class
 every split: train, validation and test) and one short epoch or a few batches, but otherwise run exactly the same code, including writing \
 every declared output. Fix the cell it reports and run it again until it passes. Outputs are \
 the files you write to OUTPUT_DIR; analysis.ipynb is added for you.
-5. run_colab_notebook with the same inputs and outputs. It refuses a draft that hasn't \
-passed a smoke run since its last change.
+5. run_colab_notebook with the same inputs and outputs, and skill_outputs answering the \
+checklist the passed smoke run gave (\"cell N\" or \"n/a: why\" per item). It refuses a draft \
+that hasn't passed a smoke run since its last change.
 
 Writing the cells
 - Build your own table of examples (path, label, split, ...) from the report, over the full \
@@ -224,7 +231,18 @@ class DataScienceAgent(BaseAgent):
     async def run(self, user_message: str) -> TurnResult:
         """The base loop, framed in the notebook by the request and the findings."""
         self.state.pop("colab_outputs", None)
-        if self.settings.notebook_runtime == "colab-t4":
+        runtime = self.settings.notebook_runtime
+        seen, self.state["runtime_seen"] = self.state.get("runtime_seen"), runtime
+        if runtime != "colab-t4" and COLAB_WORDS.search(user_message):
+            # Card-CNN run 4: a Colab task in a Local CPU chat led to run_cell scaffolding,
+            # kaggle.json advice and a claim that a notebook was ready.
+            return await self.reply_without_model(user_message, LOCAL_COLAB_REPLY)
+        if seen and seen != runtime:
+            # Card-CNN run 4: after a switch to Colab T4 the agent kept believing "Colab is off"
+            # from its earlier tool errors, for five delegations.
+            user_message = (f"[Setting changed: this chat's notebook compute is now {RUNTIME_NAMES.get(runtime, runtime)}. "
+                            "Earlier errors about it no longer apply; use the tools for it.]\n\n" + user_message)
+        if runtime == "colab-t4":
             self.state["requested_kaggle_dataset"] = kaggle_dataset_in(user_message)
             # inspect, ~12 cells, smoke runs with repairs, then Colab: more steps than EDA.
             if self.settings.max_steps < COLAB_MIN_STEPS:
