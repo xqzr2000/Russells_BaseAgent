@@ -317,6 +317,31 @@ async def test_each_colab_stage_has_its_own_limit(fake_colab, tmp_path, monkeypa
 
 
 @pytest.mark.asyncio
+async def test_a_passed_smoke_run_lists_what_the_loaded_skills_ask_for(fake_colab, tmp_path):
+    """Card-CNN runs 2 and 3: the skills' Outputs (mistake breakdown, interval) were never printed."""
+    ctx = tool_context(tmp_path)
+    ctx.state["loaded_skills"] = {
+        "composite-labels": ["A mistake breakdown: right rank wrong suit, wrong rank right suit."],
+        "data-splitting": ["An interval on each test metric."],
+        "image-classification-baseline": [],
+    }
+    smoke_draft(ctx, '(OUTPUT_DIR / "model.txt").write_text("weights")')
+    result = await smoke_test_notebook.handler(**SMOKE_ARGUMENTS, ctx=ctx)
+    assert "Before run_colab_notebook, check that the notebook prints each item" in result.content
+    assert "- composite-labels: A mistake breakdown" in result.content
+    assert "- data-splitting: An interval on each test metric." in result.content
+    assert "- image-classification-baseline: see its Outputs section" in result.content
+
+
+@pytest.mark.asyncio
+async def test_a_bad_output_name_is_named(fake_colab, tmp_path):
+    ctx = tool_context(tmp_path)
+    smoke_draft(ctx, 'print(1)')
+    with pytest.raises(ToolError, match=r"Not a plain output filename: '/content/card_cnn.pt'"):
+        await smoke_test_notebook.handler(inputs=[], outputs=["/content/card_cnn.pt", "label_map.json"], ctx=ctx)
+
+
+@pytest.mark.asyncio
 async def test_declaring_analysis_ipynb_as_an_output_is_harmless(fake_colab, tmp_path):
     """Card-CNN runs 1 and 3 lost a step to "analysis.ipynb is reserved"."""
     ctx = tool_context(tmp_path)

@@ -118,8 +118,8 @@ refuses a cell that does), and don't download the data again.
 each cell a Markdown note (a "## Heading" and a sentence). Edit a cell by saving its number \
 again. Split a cell if its tool call gets long.
 4. smoke_test_notebook(inputs, outputs). It runs every cell from the top with SMOKE = True. \
-When SMOKE is True the notebook must use a tiny subset (a few examples per class) and one \
-short epoch or a few batches, but otherwise run exactly the same code, including writing \
+When SMOKE is True the notebook must use a tiny subset (a few examples per class, taken from \
+every split: train, validation and test) and one short epoch or a few batches, but otherwise run exactly the same code, including writing \
 every declared output. Fix the cell it reports and run it again until it passes. Outputs are \
 the files you write to OUTPUT_DIR; analysis.ipynb is added for you.
 5. run_colab_notebook with the same inputs and outputs. It refuses a draft that hasn't \
@@ -132,8 +132,8 @@ flags (such as rows that aren't files), then check that every path in the table 
 then take the SMOKE subset, for decoding and training. A problem the subset skips would \
 otherwise first appear on Colab.
 - Before training, assert what the report and the task lead you to expect: the class count, \
-non-empty splits, the excluded rows. Print the counts you'll need to report, from the rows \
-actually used.
+non-empty splits, the excluded rows. Print the counts you'll need to report from the rows \
+actually used, after exclusions and decoding (a row that failed to decode isn't used).
 - Print what someone would need to debug a failure: shapes, counts, column names.
 - Devices: device = torch.device("cuda" if torch.cuda.is_available() else "cpu"); never \
 assume a GPU. Colab already has torch, torchvision, numpy, pandas, scikit-learn and Pillow: \

@@ -47,7 +47,8 @@ URL (or upload the data files) with the objective and the metric.
 4. **Smoke run.** `smoke_test_notebook` runs every cell from the top on the Codespace CPU
    with `SMOKE = True` (a tiny subset, one short epoch) and checks that each declared
    output was written, and nothing else: an undeclared file in `OUTPUT_DIR` fails it, because
-   it wouldn't come back from Colab. A failure names the cell, in seconds, not after a Colab run.
+   it wouldn't come back from Colab. A passed smoke run also lists what each loaded skill asks to report
+   (its "Outputs" section), as a checklist to complete before the Colab run. A failure names the cell, in seconds, not after a Colab run.
 5. **Colab run.** `run_colab_notebook` only runs a draft that passed a smoke run after its
    last change, with the same inputs and outputs.
 

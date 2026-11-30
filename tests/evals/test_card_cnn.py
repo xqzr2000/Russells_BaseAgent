@@ -252,3 +252,15 @@ def test_an_epoch_range_is_not_an_interval():
     grade = card_cnn.Grade()
     card_cnn.check_skill_outputs("epochs (1-70) done\nloss 0.3", grade)
     assert {r.name: r.status for r in grade.results}["interval"] == "FAIL"
+
+
+def test_run_3_shapes_pass(tmp_path):
+    """Run 3 (2026-11-29): rank and suit printed as rank_acc / suit_acc on the line after the test line."""
+    metrics = ("test exact-card accuracy 0.9384615384615385 n 260\n"
+               "rank_acc 0.95 suit_acc 0.9846153846153847")
+    notebook, out, image = build(tmp_path, metrics=metrics, report="wrong_rank: 13, wrong_suit: 4\n"
+                                 "test_exact_ci95: [0.902, 0.961]")
+    results = {r.name: r for r in card_cnn.grade_notebook(notebook, out, image).results}
+    assert results["metrics"].status == "PASS", results["metrics"].detail
+    assert results["metrics"].detail == "exact 0.938, rank 0.950, suit 0.985"
+    assert results["mistakes"].status == "PASS" and results["interval"].status == "PASS"

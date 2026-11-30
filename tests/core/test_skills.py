@@ -133,3 +133,51 @@ def test_data_scientist_loads_knowledge_skills_and_works_without_them(tmp_path, 
     tools, prompt = tools_and_prompt(tmp_path / "no-knowledge")  # public users: no submodule
     assert "invoke_skill" not in tools and "<skills>" not in prompt
     assert "Data-science basics" in prompt
+
+
+OUTPUTS_BODY = """\
+## How to apply
+- Train one 52-way head.
+
+## Outputs and how to read them
+- **Exact, rank and suit** test accuracy, with the test size.
+  Exact can't be above rank or suit.
+- A mistake breakdown: right rank wrong suit, wrong rank right suit, both wrong.
+1. A confusion table for `rank`.
+
+| Column | Meaning |
+| --- | --- |
+
+## Pitfalls
+- Not an output.
+"""
+
+
+def test_outputs_are_the_top_level_items_of_the_outputs_section(tmp_path):
+    root = tmp_path / "skills"
+    skill(root / "composite-labels", "composite-labels", "Use for labels made of parts.", OUTPUTS_BODY)
+    found = SkillLibrary.load(root).skills["composite-labels"]
+    assert found.outputs == [
+        "Exact, rank and suit test accuracy, with the test size.",
+        "A mistake breakdown: right rank wrong suit, wrong rank right suit, both wrong.",
+        "A confusion table for rank.",
+    ]
+    skill(root / "plain", "plain", "No outputs section.")
+    assert SkillLibrary.load(root).skills["plain"].outputs == []
+
+
+def test_invoke_skill_remembers_what_each_loaded_skill_asks_for(tmp_path):
+    from types import SimpleNamespace
+
+    from baseagent.core.tools import ToolContext
+
+    root = tmp_path / "skills"
+    skill(root / "composite-labels", "composite-labels", "Use for labels made of parts.", OUTPUTS_BODY)
+    skill(root / "plain", "plain", "No outputs section.")
+    invoke = SkillLibrary.load(root).as_tool()
+    ctx = ToolContext(SimpleNamespace(state={}), "call")
+    invoke.handler("composite-labels", ctx=ctx)
+    invoke.handler("plain", ctx=ctx)
+    loaded = ctx.state["loaded_skills"]
+    assert list(loaded) == ["composite-labels", "plain"]
+    assert loaded["composite-labels"][1].startswith("A mistake breakdown") and loaded["plain"] == []

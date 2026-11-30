@@ -293,8 +293,10 @@ def fingerprint(draft: ColabDraft, inputs: list[str], outputs: list[str]) -> str
 def check_outputs(outputs: list[str]) -> list[str]:
     """The declared outputs, without analysis.ipynb (always returned, so declaring it is harmless)."""
     outputs = [name for name in outputs if name != "analysis.ipynb"]
-    if any(not FILENAME.fullmatch(name) for name in outputs):
-        raise ToolError("Use plain output filenames such as submission.csv, written to OUTPUT_DIR.")
+    bad = [name for name in outputs if not FILENAME.fullmatch(name)]
+    if bad:
+        raise ToolError(f"Not a plain output filename: {', '.join(repr(name) for name in bad)}. Declare only "
+                        "the file name, such as card_cnn.pt, and write it to OUTPUT_DIR / name.")
     return outputs
 
 
@@ -403,8 +405,25 @@ async def smoke_test_notebook(inputs: list[str], outputs: list[str], ctx: ToolCo
     summary = "\n".join(seen)[-3500:]
     return ToolResult(f"Smoke run passed in {elapsed:.0f} s: all {len(code_cells)} code cells ran on CPU "
                       f"with SMOKE = True.{found} Next: run_colab_notebook with the same inputs and outputs. "
-                      f"Smoke numbers come from a tiny subset; don't report them as results.\n\n{summary}",
+                      f"Smoke numbers come from a tiny subset; don't report them as results."
+                      f"{skill_checklist(ctx)}\n\n{summary}",
                       attachments=[draft.attachment(workspace)])
+
+
+def skill_checklist(ctx: ToolContext) -> str:
+    """What the loaded skills ask a task to report, as a checklist before the Colab run."""
+    loaded = ctx.state.get("loaded_skills") or {}
+    if not loaded:
+        return ""
+    lines = []
+    for name, items in loaded.items():
+        if items:
+            lines += [f"- {name}: {item}" for item in items]
+        else:
+            lines.append(f"- {name}: see its Outputs section")
+    return ("\n\nBefore run_colab_notebook, check that the notebook prints each item the skills you loaded "
+            "list under Outputs, from the full run's data. If one is missing, add or edit a cell and "
+            "smoke-run again; if one doesn't apply, say why in your answer.\n" + "\n".join(lines))
 
 
 def read_execution(path: Path, source: nbformat.NotebookNode) -> tuple[nbformat.NotebookNode, str]:
