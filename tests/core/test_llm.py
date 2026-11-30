@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import httpx
 import openai
+import pytest
 from openai.types.chat import ChatCompletionChunk
 
 from baseagent.core.llm import ModelSettings, OpenAIClient
@@ -60,15 +61,36 @@ async def test_stream_accumulates_text_tool_calls_and_usage(monkeypatch):
         deltas.append(d)
 
     response = await client.chat([{"role": "user", "content": "hi"}],
-                                 ModelSettings(model="gpt-5-mini", reasoning_effort="low"), tools=[{}], on_text=on_text)
+                                 ModelSettings(model="gpt-6.2-sol", reasoning_effort="low"),
+                                 tools=[{}], on_text=on_text)
     assert deltas == ["Let me ", "check."]
     message = response.message
     assert message["content"] == "Let me check."
     assert [c["function"]["name"] for c in message["tool_calls"]] == ["calculator", "current_time"]
     assert message["tool_calls"][0]["function"]["arguments"] == '{"expression": "1+1"}'
     assert response.usage.total_tokens == 59 and response.usage.reasoning_tokens == 4
-    assert seen["reasoning_effort"] == "low" and seen["stream"] is True
+    assert seen["model"] == "gpt-6.2-sol" and seen["reasoning_effort"] == "low" and seen["stream"] is True
     assert seen["max_completion_tokens"] == 4096 and "temperature" not in seen
+
+
+@pytest.mark.parametrize("model, effort, tools, expected_effort", [
+    ("gpt-6-luna", None, [{}], "none"),
+    ("gpt-6-luna", "high", [{}], "none"),
+    ("gpt-6-luna", "high", None, "high"),
+    ("gpt-6.2-sol", "minimal", [{}], "low"),
+    ("gpt-6.2-astra", "none", [{}], "low"),
+    ("gpt-6.2-astra", "high", [{}], "high"),
+])
+def test_gpt6_chat_parameters(model, effort, tools, expected_effort):
+    client = OpenAIClient(api_key="k")
+    settings = ModelSettings(model=model, reasoning_effort=effort, temperature=0.7)
+    params = client._params([], settings, tools, stream=False)
+
+    assert params["model"] == model
+    assert params["reasoning_effort"] == expected_effort
+    assert params.get("tools") is tools
+    if model.startswith("gpt-6.2-"):
+        assert "temperature" not in params
 
 
 async def test_unsupported_params_are_dropped_and_remembered(monkeypatch):

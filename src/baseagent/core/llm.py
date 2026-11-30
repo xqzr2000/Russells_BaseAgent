@@ -20,6 +20,9 @@ from baseagent.core.events import Usage
 TextCallback = Callable[[str], Awaitable[None]]
 
 FAKE_MODEL = "fake-echo"
+GPT_6_LUNA = "gpt-6-luna"
+GPT_62_SOL = "gpt-6.2-sol"
+GPT_62_ASTRA = "gpt-6.2-astra"
 
 # Parameters some models reject. When the API refuses one, the client drops it,
 # remembers that for this model, and retries, so switching between e.g.
@@ -28,8 +31,8 @@ DROPPABLE_PARAMS = ("temperature", "reasoning_effort", "stream_options", "top_p"
 
 
 class ModelSettings(BaseModel):
-    model: str = "gpt-5-mini"
-    reasoning_effort: str | None = None  # "minimal" | "low" | "medium" | "high"
+    model: str = GPT_6_LUNA
+    reasoning_effort: str | None = None  # supported values depend on the model
     temperature: float | None = None
     max_output_tokens: int = 4096
 
@@ -90,9 +93,16 @@ class OpenAIClient:
         }
         if tools:
             params["tools"] = tools
-        if settings.reasoning_effort:
-            params["reasoning_effort"] = settings.reasoning_effort
-        if settings.temperature is not None:
+        effort = settings.reasoning_effort
+        is_gpt_62 = settings.model in (GPT_62_SOL, GPT_62_ASTRA)
+        if settings.model == GPT_6_LUNA:
+            # Luna can call functions in Chat Completions only at effort "none".
+            effort = "none" if tools else ("low" if effort == "minimal" else effort)
+        elif is_gpt_62 and effort in ("none", "minimal"):
+            effort = "low"
+        if effort:
+            params["reasoning_effort"] = effort
+        if settings.temperature is not None and not is_gpt_62:
             params["temperature"] = settings.temperature
         if stream:
             params["stream"] = True
@@ -348,8 +358,8 @@ class RoutingLLM:
         if self._real is None:
             if not os.environ.get("OPENAI_API_KEY"):
                 raise RuntimeError(
-                    "OPENAI_API_KEY is not set. Add it as a Codespaces secret (or in .env), "
-                    f"or choose the `{FAKE_MODEL}` model to try the UI offline."
+                    "OPENAI_API_KEY is not set. Add it as a Codespaces secret (or in .env) "
+                    f"to use this model. New chats default to `{FAKE_MODEL}` when the key is missing."
                 )
             self._real = OpenAIClient()
         return self._real

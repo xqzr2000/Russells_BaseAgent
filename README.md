@@ -55,6 +55,9 @@ https://github.com/user-attachments/assets/57b80f7d-bdc9-4745-9fb1-bfad1a152d7d
 2. Add `OPENAI_API_KEY` as a Codespaces secret. Without it, the chat room runs on an offline model.
 3. Open the **Chat room** port (5173). Drag a CSV in and ask *do EDA on it*, or say *teach me chess*.
 
+With an API key, **Settings → Model** offers GPT-6 Luna (the low-cost default),
+GPT-6.2 Sol (everyday work), and GPT-6.2 Astra (the most capable).
+
 Details: [Codespaces setup](docs/setup/codespaces.md) · [Colab T4 setup](docs/setup/colab.md) · `make test` runs the offline tests.
 
 ## Repo tree

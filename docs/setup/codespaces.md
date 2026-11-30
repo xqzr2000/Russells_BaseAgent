@@ -14,13 +14,19 @@ once after pulling.
 
 - In GitHub, go to **Settings → Codespaces → New secret**.
 - Name it `OPENAI_API_KEY` and grant access to this repository.
-- Optional: set `OPENAI_MODEL` to override the default model (`gpt-5-mini`).
-- Without a key, the chat room still works with the offline `fake-echo` model.
+- Set `OPENAI_MODEL` if you want to override the server default of `gpt-6-luna`.
+- Without a key, new chats use the offline `fake-echo` model and the GPT-6 picker is disabled.
 
 ## 3. Open the chat room
 
 - The Codespace starts the chat room by itself every time it starts or resumes. Open the
   **Chat room** port (5173) from the Ports tab.
+- In **Settings → Model**, pick GPT-6 Luna, GPT-6.2 Sol, or GPT-6.2 Astra and save.
+  The selection applies to this chat and becomes your browser's default for new chats.
+- Older browser-saved model IDs outside these three fall back to the server default
+  for new chats. The server still accepts `OPENAI_MODEL` overrides and explicit API models.
+- GPT-6 Luna uses `reasoning_effort: none` on chat requests with tools. Sol and Astra
+  support reasoning effort and use their API defaults for temperature.
 - `make dev-log` follows its log, `make stop` stops it and `make start` starts it again.
 - `make dev` runs it in your terminal instead (it stops the background copy first). Set
   `BASEAGENT_AUTOSTART=0` as a Codespaces variable to turn auto-start off.

@@ -1,6 +1,6 @@
 # Roadmap
 
-Updated 2026-11-28. The detailed plan lives in
+Updated 2026-11-30. The detailed plan lives in
 [Russell-Study-ML](https://github.com/xqzr2000/Russell-Study-ML#2-order-to-fall-2027);
 this is the BaseAgent part of it.
 
@@ -10,6 +10,9 @@ By June 30, 2027, Jack runs at a public URL and can represent Russell to recruit
 employers: introduce him, answer questions honestly, show how the agent was built, and
 pass a message on. The proof of data-science ability is the data scientist's work on
 real tasks, each documented in [`showcase/`](../showcase/).
+
+The chat room defaults to GPT-6 Luna with an OpenAI key. Settings also offers GPT-6.2
+Sol and GPT-6.2 Astra. See the [build log](../showcase/BUILD_LOG.md) for progress.
 
 ## The plan
 

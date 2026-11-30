@@ -43,6 +43,21 @@ def test_agents_and_config(tmp_path, monkeypatch):
         assert client.get("/api/models").json()["models"] == [FAKE_MODEL]
 
 
+def test_gpt6_options_and_default(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    with client_with(FakeLLM(), tmp_path) as client:
+        config = client.get("/api/config").json()
+        assert config["suggested_models"] == ["gpt-6-luna", "gpt-6.2-sol", "gpt-6.2-astra"]
+        assert config["default_model"] == "gpt-6-luna"
+        assert all(a["default_settings"]["model"] == "gpt-6-luna" for a in client.get("/api/agents").json())
+        assert client.post("/api/sessions", json={}).json()["settings"]["model"] == "gpt-6-luna"
+
+        monkeypatch.setenv("OPENAI_MODEL", "gpt-custom")
+        assert client.get("/api/config").json()["default_model"] == "gpt-custom"
+        assert client.post("/api/sessions", json={}).json()["settings"]["model"] == "gpt-custom"
+
+
 def test_chat_turn_streams_events_and_persists(tmp_path):
     llm = ScriptedLLM([
         {"content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {

@@ -1,7 +1,7 @@
 # Task 01: results
 
-Status: **in progress.** One more round of harness fixes and one confirming run, then the
-task closes.
+Status: **in progress.** The round 6 harness fixes have merged. A confirming Colab T4
+run is pending.
 
 ## Runs
 
@@ -34,10 +34,11 @@ next lever for this task; the harness is.
 | 1 | Jack gave no numbers | Jack restates results ([#20](https://github.com/xqzr2000/Russells_BaseAgent/pull/20)) |
 | 2 | Smoke runs 1–2: predictions table built from every test path while the tensors held the smoke subset | Caught by the smoke run, as designed |
 
-## Still open (round 3)
+## Round 3 fixes
 
-In review: fix 4 in [#25](https://github.com/xqzr2000/Russells_BaseAgent/pull/25), fixes 1–3 in
-[#26](https://github.com/xqzr2000/Russells_BaseAgent/pull/26). Run 3 follows.
+The browser-disconnect fix and the first three fixes below have merged.
+[#25](https://github.com/xqzr2000/Russells_BaseAgent/pull/25),
+[#26](https://github.com/xqzr2000/Russells_BaseAgent/pull/26)
 
 1. Files written to `OUTPUT_DIR` but not declared as outputs never came back, and Jack
    still listed them as downloads. The harness should report the difference.
@@ -45,6 +46,18 @@ In review: fix 4 in [#25](https://github.com/xqzr2000/Russells_BaseAgent/pull/25
    metrics.
 3. The notebook title was chosen before the design and no longer matches the model.
 4. A dropped browser connection cancels a long turn. Only an explicit Stop should.
+
+## Latest harness changes
+
+- The Colab runner has separate time limits for startup, GPU checks, and notebook execution.
+  [#27](https://github.com/xqzr2000/Russells_BaseAgent/pull/27)
+- The harness checks skill outputs before a Colab run, and the grader handles more forms of
+  rank metrics, joker counts, and notebook setup. [#28](https://github.com/xqzr2000/Russells_BaseAgent/pull/28),
+  [#29](https://github.com/xqzr2000/Russells_BaseAgent/pull/29),
+  [#30](https://github.com/xqzr2000/Russells_BaseAgent/pull/30)
+- Agents retry empty model replies once. Jack checks reported percentages and filenames
+  against the user's message and tool results after delegation.
+  [#31](https://github.com/xqzr2000/Russells_BaseAgent/pull/31)
 
 ## What I learned
 
