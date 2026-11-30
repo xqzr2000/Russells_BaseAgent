@@ -673,3 +673,28 @@ def test_a_switch_to_colab_is_told_to_the_data_scientist(fake_colab, tmp_path):
     assert last_user.startswith("[Setting changed: this chat's notebook compute is now Colab T4.")
     first_user = [m for m in specialist_requests[0]["messages"] if m["role"] == "user"][-1]["content"]
     assert not first_user.startswith("[Setting changed")
+
+
+def test_an_empty_specialist_answer_is_an_error_and_jack_cannot_invent_results(tmp_path):
+    """Card-CNN run 6: the data scientist went blank, the delegation came back as a success,
+    and Jack reported 91.4% on "1,036 test images" with a notebook that didn't exist."""
+    task = {"agent": "data_science", "task": "EDA on data/train.csv."}
+    llm = ScriptedLLM([
+        tool_call("delegate", task),
+        {"content": ""}, {"content": ""},                    # the data scientist goes blank twice
+        {"content": "Exact accuracy 91.4%; download cards_cnn_colab.ipynb."},  # Jack invents
+        {"content": "The data scientist returned no answer, so there are no results yet."},
+    ])
+    app = create_app(llm=llm, log_dir=tmp_path / "runs", workspace_dir=tmp_path / "workspaces")
+    with TestClient(app) as client:
+        session = client.post("/api/sessions", json={"agent": "coordinator"}).json()
+        route = f"/api/sessions/{session['id']}"
+        assert client.put(f"{route}/files/train.csv", content=b"x,y\n1,0\n2,1\n").status_code == 200
+        events = collect_sse(client.post(f"{route}/messages", json={"content": "EDA please."}).text)
+    result = next(e for e in events if e["type"] == "tool_end" and e["name"] == "delegate")
+    assert result["is_error"] and "stopped: error" in result["content"]
+    assert "empty reply twice" in result["content"] and "don't fill in results" in result["content"]
+    note = [m for m in llm.requests[-1]["messages"] if m["role"] == "user"][-1]["content"]
+    assert note.startswith("Check your reply before sending it.")
+    assert "91.4%" in note and "cards_cnn_colab.ipynb" in note
+    assert events[-1]["final_text"] == "The data scientist returned no answer, so there are no results yet."

@@ -39,6 +39,7 @@ class LLMResponse:
     message: dict[str, Any]  # {"role": "assistant", "content": str, "tool_calls"?: [...]}
     usage: Usage = field(default_factory=Usage)
     warnings: list[str] = field(default_factory=list)
+    finish_reason: str | None = None  # "length" when the output limit cut the reply off
 
 
 class LLMClient(Protocol):
@@ -121,8 +122,10 @@ class OpenAIClient:
                 if stream:
                     return await self._stream(params, on_text, warnings)
                 response = await self._client.chat.completions.create(**params)
-                message = response.choices[0].message.model_dump(exclude_none=True)
-                return LLMResponse(_clean(message), _usage_from(response.usage), warnings)
+                choice = response.choices[0]
+                message = choice.message.model_dump(exclude_none=True)
+                return LLMResponse(_clean(message), _usage_from(response.usage), warnings,
+                                   getattr(choice, "finish_reason", None))
             except BadRequestError as exc:
                 rejected = self._rejected_param(exc, params)
                 if rejected is None:
@@ -135,11 +138,13 @@ class OpenAIClient:
         content: list[str] = []
         calls: dict[int, dict[str, Any]] = {}
         usage = Usage()
+        finish_reason = None
         stream = await self._client.chat.completions.create(**params)
         async for chunk in stream:
             if getattr(chunk, "usage", None):
                 usage = _usage_from(chunk.usage)
             for choice in chunk.choices or []:
+                finish_reason = getattr(choice, "finish_reason", None) or finish_reason
                 delta = choice.delta
                 if delta is None:
                     continue
@@ -161,7 +166,7 @@ class OpenAIClient:
         message: dict[str, Any] = {"role": "assistant", "content": "".join(content)}
         if calls:
             message["tool_calls"] = [calls[i] for i in sorted(calls)]
-        return LLMResponse(message, usage, warnings)
+        return LLMResponse(message, usage, warnings, finish_reason)
 
     async def list_models(self) -> list[str]:
         ids = [model.id async for model in self._client.models.list()]
@@ -203,11 +208,13 @@ class ScriptedLLM:
         if not self.script:
             raise RuntimeError("ScriptedLLM ran out of responses")
         message = dict(self.script.pop(0))
+        finish_reason = message.pop("finish_reason", None)  # tests can script a cut-off reply
         message.setdefault("role", "assistant")
         message.setdefault("content", "")
         if on_text and message["content"]:
             await on_text(message["content"])
-        return LLMResponse(message, Usage(prompt_tokens=10, completion_tokens=5, total_tokens=15))
+        return LLMResponse(message, Usage(prompt_tokens=10, completion_tokens=5, total_tokens=15),
+                           finish_reason=finish_reason)
 
     async def list_models(self) -> list[str]:
         return [FAKE_MODEL]

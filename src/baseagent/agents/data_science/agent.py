@@ -197,7 +197,9 @@ class DataScienceAgent(BaseAgent):
              "Returns a notebook and artifacts.")
     delegatable = True
     optional_skills_dirs = (KNOWLEDGE_SKILLS,)
-    default_settings = {"max_steps": 25, "tool_timeout": 180, "compact_threshold_tokens": 40_000}
+    # 16k output tokens: reasoning models spend much of a reply's budget before writing (run 6).
+    default_settings = {"max_steps": 25, "tool_timeout": 180, "compact_threshold_tokens": 40_000,
+                        "max_output_tokens": 16_000}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
