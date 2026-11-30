@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
@@ -29,7 +30,9 @@ from baseagent.agents.data_science.notebook import NOTEBOOK_MIME, SETUP_CODE, No
 from baseagent.core.tools import ToolContext, ToolError, ToolResult, tool
 from baseagent.core.workspace import Workspace
 
-JOB_TIMEOUT = 900
+JOB_TIMEOUT = 900  # the notebook itself: uploads, execution and downloads
+START_TIMEOUT = 300  # Colab assigning a T4 runtime
+PREFLIGHT_TIMEOUT = 120  # the runtime answering the GPU check
 STOP_TIMEOUT = 30
 SMOKE_TIMEOUT = 300  # the whole smoke run, on this machine's CPU
 SMOKE_CELL_TIMEOUT = 180
@@ -287,9 +290,27 @@ def fingerprint(draft: ColabDraft, inputs: list[str], outputs: list[str]) -> str
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
-def check_outputs(outputs: list[str]) -> None:
-    if any(not FILENAME.fullmatch(name) or name == "analysis.ipynb" for name in outputs):
-        raise ToolError("Use plain output filenames such as submission.csv. analysis.ipynb is reserved.")
+def check_outputs(outputs: list[str]) -> list[str]:
+    """The declared outputs, without analysis.ipynb (always returned, so declaring it is harmless)."""
+    outputs = [name for name in outputs if name != "analysis.ipynb"]
+    if any(not FILENAME.fullmatch(name) for name in outputs):
+        raise ToolError("Use plain output filenames such as submission.csv, written to OUTPUT_DIR.")
+    return outputs
+
+
+class StageTimeout(Exception):
+    """A Colab stage ran past its own limit."""
+
+
+@contextlib.asynccontextmanager
+async def stage(seconds: float, message: str):
+    """Bound one Colab stage; on timeout, say which stage and how long it ran."""
+    started = time.monotonic()
+    try:
+        async with asyncio.timeout(seconds):
+            yield
+    except TimeoutError as exc:
+        raise StageTimeout(message.format(elapsed=f"{time.monotonic() - started:.0f} s")) from exc
 
 
 def smoke_source(code: str) -> str:
@@ -326,7 +347,7 @@ async def smoke_test_notebook(inputs: list[str], outputs: list[str], ctx: ToolCo
     workspace = colab_workspace(ctx)
     draft = current_draft(ctx)
     draft.smoke_passed = None
-    check_outputs(outputs)
+    outputs = check_outputs(outputs)
     files = input_files(workspace, inputs)
 
     output_dir = workspace.resolve(SMOKE_DIR)
@@ -413,7 +434,7 @@ def read_execution(path: Path, source: nbformat.NotebookNode) -> tuple[nbformat.
     return notebook, "\n\n".join(observations)[-5000:]
 
 
-@tool(exclusive=True, timeout=JOB_TIMEOUT + STOP_TIMEOUT + 10)
+@tool(exclusive=True, timeout=START_TIMEOUT + PREFLIGHT_TIMEOUT + JOB_TIMEOUT + STOP_TIMEOUT + 10)
 async def run_colab_notebook(inputs: list[str], outputs: list[str], ctx: ToolContext = None) -> ToolResult:
     """Execute the saved draft on a verified Colab T4 and return its files.
 
@@ -426,7 +447,7 @@ async def run_colab_notebook(inputs: list[str], outputs: list[str], ctx: ToolCon
     workspace = colab_workspace(ctx)
     draft = current_draft(ctx)
     ctx.state["colab_outputs"] = [draft.attachment(workspace)]
-    check_outputs(outputs)
+    outputs = check_outputs(outputs)
     if draft.smoke_passed != fingerprint(draft, inputs, outputs):
         raise ToolError("Run smoke_test_notebook first, with these inputs and outputs. Colab only runs a "
                         "draft that passed a smoke run after its last change.")
@@ -444,18 +465,27 @@ async def run_colab_notebook(inputs: list[str], outputs: list[str], ctx: ToolCon
         directory = Path(temporary)
         cleanup_warning = None
         try:
-            async with asyncio.timeout(JOB_TIMEOUT):
-                await ctx.progress("Starting a Colab T4 runtime")
+            await ctx.progress("Starting a Colab T4 runtime")
+            async with stage(START_TIMEOUT, f"Colab didn't assign a T4 runtime within "
+                                            f"{START_TIMEOUT / 60:g} minutes ({{elapsed}}), so the notebook never "
+                                            "ran. GPU capacity or your quota may be short; try again later."):
                 await cli(binary, directory, name, "new", "--gpu", "T4")
 
-                preflight = directory / "verify.py"
-                preflight.write_text(PREFLIGHT, encoding="utf-8")
+            await ctx.progress("Checking the GPU")
+            preflight = directory / "verify.py"
+            preflight.write_text(PREFLIGHT, encoding="utf-8")
+            async with stage(PREFLIGHT_TIMEOUT, f"The Colab runtime was assigned but didn't answer the GPU "
+                                                f"check within {PREFLIGHT_TIMEOUT / 60:g} minutes ({{elapsed}}), so the "
+                                                "notebook never ran. Try again."):
                 result = await cli(binary, directory, name, "exec", "-f", preflight.name, "--timeout", "60")
-                gpu = GPU_LINE.search(result)
-                if not gpu or not re.search(r"\bT4\b", gpu[1]):
-                    raise ToolError("The Colab runtime did not report a T4 GPU.")
-                hardware = gpu[1].strip()
+            gpu = GPU_LINE.search(result)
+            if not gpu or not re.search(r"\bT4\b", gpu[1]):
+                raise ToolError("The Colab runtime did not report a T4 GPU.")
+            hardware = gpu[1].strip()
 
+            async with stage(JOB_TIMEOUT, f"The notebook ran past the {JOB_TIMEOUT / 60:g}-minute limit on "
+                                          "Colab ({elapsed} after it started, download, training and outputs "
+                                          "included). Shorten the training time budget."):
                 for relative, path in files.items():
                     await ctx.progress(f"Uploading {path.name} to Colab")
                     await cli(binary, directory, name, "upload", str(path), f"/content/{relative}")
@@ -472,8 +502,8 @@ async def run_colab_notebook(inputs: list[str], outputs: list[str], ctx: ToolCon
                 nbformat.write(notebook, ready / "analysis.ipynb")
                 for filename in dict.fromkeys(outputs):
                     await cli(binary, directory, name, "download", f"/content/{filename}", str(ready / filename))
-        except TimeoutError as exc:
-            raise ToolError(f"The Colab run exceeded the {JOB_TIMEOUT // 60}-minute limit.") from exc
+        except StageTimeout as exc:
+            raise ToolError(str(exc)) from exc
         finally:
             cleanup = asyncio.create_task(release_runtime(binary, directory, name))
             try:
