@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
+import socket
+import threading
+import time
 
+import httpx
+import uvicorn
 from fastapi.testclient import TestClient
 
 from baseagent.core.llm import FAKE_MODEL, FakeLLM, ScriptedLLM
@@ -148,3 +155,79 @@ def test_health_boot_id_identifies_the_server_run(tmp_path):
     assert len(again["boot_id"]) == 32
     other = client_with(None, tmp_path / "b").get("/api/health").json()
     assert other["boot_id"] != again["boot_id"]
+
+
+
+class GatedLLM(ScriptedLLM):
+    """A scripted model that waits until the test opens the gate before answering."""
+
+    def __init__(self, script):
+        super().__init__(script)
+        self.gate = threading.Event()
+
+    async def chat(self, messages, settings, tools=None, on_text=None):
+        while not self.gate.is_set():
+            await asyncio.sleep(0.01)
+        return await super().chat(messages, settings, tools, on_text)
+
+
+@contextlib.contextmanager
+def live_server(llm, tmp_path):
+    """The app on a real local port: TestClient buffers whole responses, so it can't drop a stream."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    app = create_app(llm=llm, log_dir=tmp_path, workspace_dir=tmp_path / "workspace")
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        for _ in range(500):
+            if server.started:
+                break
+            time.sleep(0.01)
+        with httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=5) as client:
+            yield client
+    finally:
+        llm.gate.set()
+        server.should_exit = True
+        thread.join(5)
+
+
+def start_and_drop(client) -> str:
+    """Send a message, read the first event, then close the connection like a tab going away."""
+    session = client.post("/api/sessions", json={"agent": "general", "settings": {"model": "gpt-test"}}).json()
+    url = f"/api/sessions/{session['id']}"
+    with client.stream("POST", f"{url}/messages", json={"content": "a long task"}) as response:
+        next(response.iter_lines())
+    return url
+
+
+def wait_until_idle(client, url) -> dict:
+    for _ in range(300):
+        detail = client.get(url).json()
+        if not detail["busy"]:
+            return detail
+        time.sleep(0.02)
+    raise AssertionError("the turn never ended")
+
+
+def test_dropped_stream_does_not_cancel_the_turn(tmp_path):
+    llm = GatedLLM([{"content": "Done after the tab came back."}])
+    with live_server(llm, tmp_path) as client:
+        url = start_and_drop(client)
+        time.sleep(0.2)  # give the server time to notice the closed connection
+        assert client.get(url).json()["busy"] is True
+        llm.gate.set()
+        detail = wait_until_idle(client, url)
+        assert detail["events"][-1]["type"] == "turn_end"
+        assert detail["events"][-1]["final_text"] == "Done after the tab came back."
+
+
+def test_stop_still_cancels_a_running_turn(tmp_path):
+    llm = GatedLLM([{"content": "never sent"}])
+    with live_server(llm, tmp_path) as client:
+        url = start_and_drop(client)
+        assert client.post(f"{url}/stop").json()["stopped"] is True
+        wait_until_idle(client, url)
+        assert llm.script  # the model was never asked to answer
