@@ -9,6 +9,8 @@ Newest first. Task entries link their folder; PR numbers link the code.
   90.0%, 98.1%) from the notebook. The grader no longer reads a pair of class counts as an
   interval. Jack still leaves out the interval; that goes to the Kaggle task.
   [Task 01 results](01-card-cnn/RESULTS.md)
+- Run 8's deliverables (executed notebook, weights, label map) and a screen recording of the
+  run are in the task folder. [Task 01](01-card-cnn/)
 
 ## 2026-11-30 · Card classifier run 7
 
