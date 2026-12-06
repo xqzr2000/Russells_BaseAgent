@@ -8,10 +8,11 @@ delegated it to the data scientist, which inspected the data, wrote the notebook
 cell, smoke-tested it on the Codespace CPU, then ran it on Colab. The task was the first
 real test of the data scientist's harness.
 
-## The recording of the final run (run 8)
+## The final run (run 8)
 
-(36 s, cut down from the 11-minute run): the chat's settings (GPT-6 Luna, Colab T4), the prompt, the data scientist's
-progress through the smoke run and the Colab run, and Jack's reply with the downloads.
+A 36-second cut of the 11-minute run: the chat's settings (GPT-6 Luna, Colab T4), the prompt,
+the data scientist's progress through the smoke run and the Colab run, and Jack's reply with
+the downloads.
 
 https://github.com/user-attachments/assets/971b2b09-6679-4806-b561-92feded0ec8a
 
