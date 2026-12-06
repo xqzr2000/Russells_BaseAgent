@@ -241,6 +241,8 @@ def test_skill_outputs_are_required(tmp_path):
     "test exact 93.1% [90.0%, 95.6%]",
     "Exact-card accuracy 95% CI: 0.89 to 0.96",
     "Wilson interval for test accuracy: (0.893, 0.957)",
+    "Test exact-card accuracy: 88.85% (95% interval 85.02%\u201392.67%)",
+    "exact 88.85%, 85.02% to 92.67%",
 ])
 def test_interval_forms(line):
     grade = card_cnn.Grade()
@@ -251,6 +253,14 @@ def test_interval_forms(line):
 def test_an_epoch_range_is_not_an_interval():
     grade = card_cnn.Grade()
     card_cnn.check_skill_outputs("epochs (1-70) done\nloss 0.3", grade)
+    assert {r.name: r.status for r in grade.results}["interval"] == "FAIL"
+
+
+def test_class_counts_are_not_an_interval():
+    """Run 8 (2026-12-05): the per-split class counts passed as an interval."""
+    grade = card_cnn.Grade()
+    card_cnn.check_skill_outputs("Class counts by split (min/max): {'train': (108, 181), "
+                                 "'valid': (5, 5), 'test': (5, 5)}\nloss 0.3", grade)
     assert {r.name: r.status for r in grade.results}["interval"] == "FAIL"
 
 

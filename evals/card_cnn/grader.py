@@ -23,8 +23,9 @@ Checks (PASS, FAIL or WARN), each tied to a requirement or a skill:
   outputs        card_cnn.pt and label_map.json exist
   mistakes       the wrong test cards are broken down into wrong rank and wrong suit, with
                  counts (composite-labels "Outputs")
-  interval       a test accuracy is reported with an interval: ±, a CI or a [low, high]
-                 range (data-splitting "Outputs")
+  interval       a test accuracy is reported with an interval: ±, a CI, a [low, high] of
+                 accuracies (not counts) or a low%–high% range
+                 (data-splitting "Outputs")
   inference      predict(image) works in a fresh session from the saved files: the
                  notebook's functions, classes and constants (functions whose defaults
                  need training state are left out), then the whole cell
@@ -262,13 +263,24 @@ def check_metrics(cell_texts: list[str], grade: Grade) -> None:
 
 MISTAKE = re.compile(r"\b(wrong|incorrect|errors?|mistakes?|misclassified|miss(?:ed|es)?)\b", re.IGNORECASE)
 INTERVAL = re.compile(r"\u00b1|\+/-|\bCI\b|confidence interval|\bwilson\b|\bbootstrap|"
-                      r"[\[(]\s*\d*\.?\d+\s*%?\s*(?:,|\u2013|-|to)\s*\d*\.?\d+\s*%?\s*[\])]", re.IGNORECASE)
+                      r"[\[(]\s*\d*\.?\d+\s*%?\s*(?:,|\u2013|-|to)\s*\d*\.?\d+\s*%?\s*[\])]|"
+                      r"\d+\.?\d*\s*%\s*(?:\u2013|-|to)\s*\d+\.?\d*\s*%", re.IGNORECASE)
 REPORTED = re.compile(r"\b(test|exact|rank|suit|acc(uracy)?)\b", re.IGNORECASE)
 
 
 def first_line(lines: list[str]) -> str:
     line = lines[0].strip()
     return line if len(line) <= 90 else line[:87] + "..."
+
+
+def has_interval(line: str) -> bool:
+    """A bracketed pair counts only when it holds an accuracy (a decimal or a percent): run 8
+    printed "Class counts by split (min/max): {'test': (5, 5)}", and (5, 5) is not an interval."""
+    for match in INTERVAL.finditer(line):
+        token = match.group()
+        if not token.startswith(("(", "[")) or re.search(r"[.%]", token):
+            return True
+    return False
 
 
 def check_skill_outputs(text: str, grade: Grade) -> None:
@@ -282,7 +294,7 @@ def check_skill_outputs(text: str, grade: Grade) -> None:
         grade.add("mistakes", True, first_line(rank))
     else:
         grade.add("mistakes", False, "no count of wrong-rank and wrong-suit mistakes on the test set")
-    intervals = [line for line in lines if INTERVAL.search(line) and REPORTED.search(line)]
+    intervals = [line for line in lines if has_interval(line) and REPORTED.search(line)]
     grade.add("interval", bool(intervals), first_line(intervals) if intervals
               else "no interval on the test accuracy (e.g. 0.93 \u00b1 0.03, or a 95% CI)")
 
