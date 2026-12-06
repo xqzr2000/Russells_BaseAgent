@@ -37,3 +37,30 @@ It became the `composite-labels` skill.
 - **Claude:** reviewed each run and drafted the harness changes and skills for Russell's
   review.
 - **Grading:** [`evals/card_cnn/`](../../evals/card_cnn/) (`make eval-card`).
+
+## The prompt used
+
+```text
+Jack, delegate this to the data science agent and pass the task below word for word.
+
+Create and run a Colab notebook that trains a small CNN to recognize playing cards from full-card images.
+
+Dataset: https://www.kaggle.com/datasets/gpiosenka/cards-image-datasetclassification/data
+Download it in the notebook with KaggleHub. No inputs need uploading.
+
+Labels: predict both rank and suit, such as "queen of hearts." For this baseline, use the 52 standard cards and report how many Joker images were excluded from each split.
+
+Preprocessing: preserve the entire image. Resize with padding (letterbox) to 128 px if needed, never crop. To save time, decode every image once into in-memory tensors, then train from those tensors.
+
+Splits and evaluation: use the dataset's train, valid and test splits. Choose the best checkpoint by validation accuracy. Report exact-card accuracy, rank accuracy and suit accuracy on the held-out test set. Show a few correct predictions and a few mistakes as image grids with true and predicted labels.
+
+Time budget: the whole Colab run, including the download, must finish within BaseAgent's 15-minute limit. Keep training to about 6 minutes, and stop by elapsed time if needed. Print the time taken by each stage.
+
+Outputs: save these to OUTPUT_DIR and declare them as the notebook's outputs:
+- card_cnn.pt (best checkpoint weights)
+- label_map.json (class index → card name, rank and suit)
+
+Inference: the last cell defines predict(path) and accepts one full-card image. It applies the same padding and resizing, then prints the predicted rank and suit with confidence. Demo it on one test image; don't ask for an upload, because the notebook runs unattended.
+
+Return the executed .ipynb with its outputs, card_cnn.pt and label_map.json.
+```
