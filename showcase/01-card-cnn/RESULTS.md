@@ -3,7 +3,8 @@
 Status: **closed 2026-12-05 after run 8.** Run 8 (GPT-6 Luna) passed all 11 grader checks,
 and for the first time Jack reported the test accuracies himself, each one traced to the
 notebook. Run 8 was agreed in advance as the last run whatever it found; what it found goes
-to the next task.
+to the next task. Run 8's notebook, weights, label map and screen recording are in
+[`deliverables/`](deliverables/), described in the [task README](README.md).
 
 Runs 1–6 used gpt-5-mini on Chat Completions. From 2026-11-30 BaseAgent uses only GPT-6
 models on the Responses API, so the confirming run (run 7) also changes the model: it

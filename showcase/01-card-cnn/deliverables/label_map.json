@@ -1,0 +1,262 @@
+{
+  "0": {
+    "card": "ace of clubs",
+    "rank": "ace",
+    "suit": "clubs"
+  },
+  "1": {
+    "card": "ace of diamonds",
+    "rank": "ace",
+    "suit": "diamonds"
+  },
+  "2": {
+    "card": "ace of hearts",
+    "rank": "ace",
+    "suit": "hearts"
+  },
+  "3": {
+    "card": "ace of spades",
+    "rank": "ace",
+    "suit": "spades"
+  },
+  "4": {
+    "card": "eight of clubs",
+    "rank": "eight",
+    "suit": "clubs"
+  },
+  "5": {
+    "card": "eight of diamonds",
+    "rank": "eight",
+    "suit": "diamonds"
+  },
+  "6": {
+    "card": "eight of hearts",
+    "rank": "eight",
+    "suit": "hearts"
+  },
+  "7": {
+    "card": "eight of spades",
+    "rank": "eight",
+    "suit": "spades"
+  },
+  "8": {
+    "card": "five of clubs",
+    "rank": "five",
+    "suit": "clubs"
+  },
+  "9": {
+    "card": "five of diamonds",
+    "rank": "five",
+    "suit": "diamonds"
+  },
+  "10": {
+    "card": "five of hearts",
+    "rank": "five",
+    "suit": "hearts"
+  },
+  "11": {
+    "card": "five of spades",
+    "rank": "five",
+    "suit": "spades"
+  },
+  "12": {
+    "card": "four of clubs",
+    "rank": "four",
+    "suit": "clubs"
+  },
+  "13": {
+    "card": "four of diamonds",
+    "rank": "four",
+    "suit": "diamonds"
+  },
+  "14": {
+    "card": "four of hearts",
+    "rank": "four",
+    "suit": "hearts"
+  },
+  "15": {
+    "card": "four of spades",
+    "rank": "four",
+    "suit": "spades"
+  },
+  "16": {
+    "card": "jack of clubs",
+    "rank": "jack",
+    "suit": "clubs"
+  },
+  "17": {
+    "card": "jack of diamonds",
+    "rank": "jack",
+    "suit": "diamonds"
+  },
+  "18": {
+    "card": "jack of hearts",
+    "rank": "jack",
+    "suit": "hearts"
+  },
+  "19": {
+    "card": "jack of spades",
+    "rank": "jack",
+    "suit": "spades"
+  },
+  "20": {
+    "card": "king of clubs",
+    "rank": "king",
+    "suit": "clubs"
+  },
+  "21": {
+    "card": "king of diamonds",
+    "rank": "king",
+    "suit": "diamonds"
+  },
+  "22": {
+    "card": "king of hearts",
+    "rank": "king",
+    "suit": "hearts"
+  },
+  "23": {
+    "card": "king of spades",
+    "rank": "king",
+    "suit": "spades"
+  },
+  "24": {
+    "card": "nine of clubs",
+    "rank": "nine",
+    "suit": "clubs"
+  },
+  "25": {
+    "card": "nine of diamonds",
+    "rank": "nine",
+    "suit": "diamonds"
+  },
+  "26": {
+    "card": "nine of hearts",
+    "rank": "nine",
+    "suit": "hearts"
+  },
+  "27": {
+    "card": "nine of spades",
+    "rank": "nine",
+    "suit": "spades"
+  },
+  "28": {
+    "card": "queen of clubs",
+    "rank": "queen",
+    "suit": "clubs"
+  },
+  "29": {
+    "card": "queen of diamonds",
+    "rank": "queen",
+    "suit": "diamonds"
+  },
+  "30": {
+    "card": "queen of hearts",
+    "rank": "queen",
+    "suit": "hearts"
+  },
+  "31": {
+    "card": "queen of spades",
+    "rank": "queen",
+    "suit": "spades"
+  },
+  "32": {
+    "card": "seven of clubs",
+    "rank": "seven",
+    "suit": "clubs"
+  },
+  "33": {
+    "card": "seven of diamonds",
+    "rank": "seven",
+    "suit": "diamonds"
+  },
+  "34": {
+    "card": "seven of hearts",
+    "rank": "seven",
+    "suit": "hearts"
+  },
+  "35": {
+    "card": "seven of spades",
+    "rank": "seven",
+    "suit": "spades"
+  },
+  "36": {
+    "card": "six of clubs",
+    "rank": "six",
+    "suit": "clubs"
+  },
+  "37": {
+    "card": "six of diamonds",
+    "rank": "six",
+    "suit": "diamonds"
+  },
+  "38": {
+    "card": "six of hearts",
+    "rank": "six",
+    "suit": "hearts"
+  },
+  "39": {
+    "card": "six of spades",
+    "rank": "six",
+    "suit": "spades"
+  },
+  "40": {
+    "card": "ten of clubs",
+    "rank": "ten",
+    "suit": "clubs"
+  },
+  "41": {
+    "card": "ten of diamonds",
+    "rank": "ten",
+    "suit": "diamonds"
+  },
+  "42": {
+    "card": "ten of hearts",
+    "rank": "ten",
+    "suit": "hearts"
+  },
+  "43": {
+    "card": "ten of spades",
+    "rank": "ten",
+    "suit": "spades"
+  },
+  "44": {
+    "card": "three of clubs",
+    "rank": "three",
+    "suit": "clubs"
+  },
+  "45": {
+    "card": "three of diamonds",
+    "rank": "three",
+    "suit": "diamonds"
+  },
+  "46": {
+    "card": "three of hearts",
+    "rank": "three",
+    "suit": "hearts"
+  },
+  "47": {
+    "card": "three of spades",
+    "rank": "three",
+    "suit": "spades"
+  },
+  "48": {
+    "card": "two of clubs",
+    "rank": "two",
+    "suit": "clubs"
+  },
+  "49": {
+    "card": "two of diamonds",
+    "rank": "two",
+    "suit": "diamonds"
+  },
+  "50": {
+    "card": "two of hearts",
+    "rank": "two",
+    "suit": "hearts"
+  },
+  "51": {
+    "card": "two of spades",
+    "rank": "two",
+    "suit": "spades"
+  }
+}

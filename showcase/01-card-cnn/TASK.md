@@ -12,7 +12,7 @@ Given in the chat room, with **Settings → Notebook compute → Colab T4**:
   the exact card, the rank and the suit accuracy on the test set.
 - **Deliver:** the executed notebook, the model weights (`card_cnn.pt`), the label map
   (`label_map.json`), and a `predict()` that works from those saved files in a fresh
-  session.
+  session. The final run's files are in [`deliverables/`](deliverables/).
 - **Constraints:** a fixed training-time budget on one Colab T4; the shipped splits are
   used as they are; jokers are not a rank-and-suit card, so they are excluded and counted.
 
