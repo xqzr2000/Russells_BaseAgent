@@ -2,6 +2,14 @@
 
 Newest first. Task entries link their folder; PR numbers link the code.
 
+## 2026-12-05 · Card classifier closed (run 8)
+
+- Task 01 closes after run 8, agreed beforehand as the last run: 11/11 grader checks, one
+  delegation in 681 s, and Jack reported the exact, rank and suit test accuracies (88.8%,
+  90.0%, 98.1%) from the notebook. The grader no longer reads a pair of class counts as an
+  interval. Jack still leaves out the interval; that goes to the Kaggle task.
+  [Task 01 results](01-card-cnn/RESULTS.md)
+
 ## 2026-11-30 · Card classifier run 7
 
 - First run on GPT-6 Luna: 11/11 grader checks on the first try, scores in line with runs
