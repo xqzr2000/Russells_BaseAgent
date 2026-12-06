@@ -89,4 +89,18 @@ The browser-disconnect fix and the first three fixes below have merged.
 
 ## What I learned
 
-*Russell's own words, written when the task closes.*
+*Russell drafted, Claude polished, written when the task closes.*
+
+The Kaggle playing-card classifier is a computer vision task my study group practised in summer 2026. When I started building the data scientist agent for Jack to delegate to, it was the natural first task.
+
+Before building it, I had three worries. Could the data scientist create a Jupyter notebook? How would it get a GPU to train a convolutional neural network and run inference? And most importantly, would the .ipynb it returned be good enough to use?
+
+This task cleared all three. The building process also taught me how important evaluation is, and how to check the agent's trajectory from its logs in the Codespace. I'll carry both into the next tasks.
+
+To build a capable agent, the harness comes first, and skills, MCP and RAG should be built alongside it:
+
+- **Skills** were written up from this task as we went: data splitting, composite labels and an image-classification baseline. The agent loaded all three before writing a cell.
+- **MCP:** we looked at Colab MCP and decided to keep our own Colab tools. Those tools enforce the smoke run, the declared outputs and the time limits. If the agent could run code on Colab directly through MCP, it could get around those checks.
+- **RAG** isn't needed yet. GPT-6 already knew the data science this task called for, and the skills hold what we learned from it.
+
+What I'd improve next is having Jack write the task prompt himself. We wrote it by hand (see TASK.md). A real data scientist starts from the Kaggle page, so Jack still needs to read the description, find the dataset link and write the task prompt on his own.
