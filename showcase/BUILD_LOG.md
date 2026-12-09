@@ -2,6 +2,20 @@
 
 Newest first. Task entries link their folder; PR numbers link the code.
 
+## 2026-12-09 · The batch runner
+
+- `make dabstep-run` runs the data analyst over DABStep questions unattended, 3 at a time,
+  a fresh agent per question. Each result is written as it finishes (answer, summary,
+  flags, steps, tokens, cost), so a stopped run continues where it left off.
+- A $5 spend cap, priced from each question's tokens. The first hard dev question cost
+  about half a cent on GPT-6 Luna, so a full 450-question run is about $2–3.
+- A question that ends without an answer (step limit, time limit, an error twice) is
+  recorded as `no_answer` and submitted empty: it counts as wrong, and the summary says
+  how many there were and why.
+- Found while testing the analyst live: Jack's 10-step limit had been saved as the
+  browser default for every agent (fixed in #44), and `read_file` couldn't reach the
+  linked dataset files (fixed in #43).
+
 ## 2026-12-09 · The data analyst
 
 - A new delegate specialist, the **data analyst** ([`agents/analyst/`](../src/baseagent/agents/analyst/)),

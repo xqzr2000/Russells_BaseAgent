@@ -20,6 +20,33 @@ make dabstep-check ANSWERS=path/answers.jsonl  # would the leaderboard accept th
 make dabstep-scores ORG=Russell AGENT=Jack-v1  # after submitting: that submission's per-question results
 ```
 
+## Running the analyst over the benchmark
+
+```bash
+make dabstep-run                          # the 10 dev questions, scored at the end
+make dabstep-run SPLIT=default TAG=v1     # all 450 (3 at a time; about 3-5 hours)
+make dabstep-run TASKS=5,2697             # chosen dev questions
+make dabstep-run RUN=runs/dabstep/<run>   # continue a stopped run
+```
+
+Each question gets a fresh data analyst (`AnalystAgent`) with its own Python session.
+Results go to `runs/dabstep/<tag>-<split>-<time>/` (not committed) as they finish:
+`run.json` (model, git commit, data revision), `results.jsonl` (answer, summary,
+status, flags, steps, tokens, cost, seconds per question), `logs/` (each agent's full
+log), and at the end `summary.json` and `answers.jsonl`, the leaderboard file.
+
+- **Status:** `answered`, or `no_answer` after a step limit (30), a time limit (10 min) or
+  an error that came back on its one retry. An unanswered question goes in the
+  leaderboard file as an empty answer: scored wrong, and honest that the agent gave up.
+- **Spend cap:** `CAP=5` dollars by default. Cost is computed from each question's tokens
+  at GPT-6 Luna's list price ($0.10 / $0.01 cached / $0.50 output per 1M tokens). No new
+  question starts once the total reaches the cap.
+- **Stops:** the cap, Ctrl+C or a Codespace restart. Rerun with `RUN=` and the finished
+  questions are skipped.
+- **Overnight:** start it in a terminal (one line per finished question keeps the
+  Codespace from timing out), keep the browser tab open and the Mac awake
+  (`caffeinate -i`, plugged in, lid open).
+
 An answers file is the leaderboard's format, one JSON line per question:
 `{"task_id": "5", "agent_answer": "NL", "reasoning_trace": "..."}` (`reasoning_trace` is
 optional).
