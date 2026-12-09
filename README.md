@@ -42,6 +42,7 @@ class DataScienceAgent(BaseAgent):
 |---|---|---|
 | **Jack (the coordinator)** | The default chat. Answers simple things and routes the rest: delegates tasks to specialists, hands the chat to the chess coach | [coordinator](docs/agents/coordinator.md) |
 | **Data scientist** | EDA in a Jupyter kernel, or a model trained on a Colab T4 after a CPU smoke run; returns a summary and a downloadable `.ipynb` | [data scientist](docs/agents/data-scientist.md) |
+| **Data analyst** | Answers one precise data question (e.g. a DABStep question) with a short, exact answer in the required format, checked against its guidelines and the code's outputs | [data analyst](docs/agents/analyst.md) |
 | **Chess coach** | Say *teach me chess* for a guided board with Stockfish hints, or *let's play chess* to play as White | [chess coach](docs/agents/chess-coach.md) |
 | **General assistant** | The base agent with a calculator, a clock and notes, for testing the loop | |
 
