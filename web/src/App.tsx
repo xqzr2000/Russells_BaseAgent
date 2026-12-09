@@ -28,17 +28,30 @@ const FOLLOW_INTERVAL_MS = 3000;
 
 const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
 
+// Only these carry over to new chats. Step limits, timeouts and output limits are each
+// agent's own: saving Jack's 10 steps as a browser default once capped every agent at 10
+// (the analyst's first hard DABStep question, Dec 9).
+const CHAT_WIDE = ["model", "reasoning_effort", "temperature"] as const;
+
+function chatWide(settings: Partial<AgentSettings>): Partial<AgentSettings> {
+  const kept: Partial<AgentSettings> = {};
+  for (const key of CHAT_WIDE) {
+    if (settings[key] !== undefined) (kept as Record<string, unknown>)[key] = settings[key];
+  }
+  return kept;
+}
+
 function loadDefaults(): Partial<AgentSettings> {
   try {
-    return JSON.parse(localStorage.getItem(DEFAULTS_KEY) ?? "{}");
+    return chatWide(JSON.parse(localStorage.getItem(DEFAULTS_KEY) ?? "{}"));
   } catch {
     return {};
   }
 }
 
-function saveDefaults(settings: AgentSettings) {
+function saveDefaults(settings: Partial<AgentSettings>) {
   try {
-    localStorage.setItem(DEFAULTS_KEY, JSON.stringify(settings));
+    localStorage.setItem(DEFAULTS_KEY, JSON.stringify(chatWide(settings)));
   } catch {
     /* storage unavailable: defaults just won't persist */
   }
@@ -486,9 +499,10 @@ export default function App() {
       const updated = await api.updateSettings(session.id, next);
       setSession({ ...session, settings: updated });
     }
-    const defaults = { ...next, notebook_runtime: "local" as const };
-    setPendingSettings(session ? defaults : next);
-    saveDefaults(defaults);
+    // Before the first message, the whole draft applies to the chat about to start;
+    // after it, only the chat-wide choices become the next chat's defaults.
+    setPendingSettings(session ? chatWide(next) : next);
+    saveDefaults(next);
   };
 
   const showConversation = turns.length > 0 || board !== null || busy;

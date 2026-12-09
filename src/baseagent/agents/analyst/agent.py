@@ -38,6 +38,7 @@ from baseagent.agents.analyst.answer_format import (
 )
 from baseagent.agents.data_science.kernel import KernelSandbox
 from baseagent.core.agent import BaseAgent, TurnResult
+from baseagent.core.memory import truncate
 from baseagent.core.tools import ToolContext, ToolError, ToolResult, tool
 from baseagent.core.workspace import Workspace
 
@@ -55,8 +56,11 @@ pd.set_option("display.max_columns", 50)
 pd.set_option("display.width", 160)
 pd.set_option("display.max_rows", 40)"""
 
-READ_LINES = 400  # lines per read_file page
+READ_PAGE_CHARS = 24_000  # a read_file page: a whole 22 kB manual in one step
+OBSERVATION_CHARS = 26_000  # what the model sees of one tool result (the base loop keeps 10,000)
 READ_MAX_BYTES = 2_000_000  # bigger files: use run_python
+DATA_SUFFIXES = {".csv", ".tsv", ".json", ".jsonl", ".parquet", ".xlsx", ".xls"}
+DATA_READ_MAX_BYTES = 30_000  # bigger tables and JSON: load them with run_python
 OUTPUT_CHARS = 6_000  # run_python output the model sees (head and tail kept)
 MIN_SUMMARY_CHARS = 20
 GUIDELINES = re.compile(r"^\s*\**\s*guidelines\s*\**\s*:\s*\**\s*", re.IGNORECASE | re.MULTILINE)
@@ -73,8 +77,9 @@ the chat workspace; files the user uploads, if any, are in data/.
 {datasets}
 
 How to work
-1. Read the documentation that comes with the data (readme, manual, data dictionary) before \
-computing. Its definitions override what a column name suggests.
+1. Read the documentation that comes with the data (readme, manual, data dictionary) with \
+read_file before computing; its definitions override what a column name suggests. Load tables \
+and JSON data with run_python and print their structure (keys, columns, a few records).
 2. Look before you filter: print columns, dtypes and the distinct values of the columns you \
 filter on, so your filters match the data's real spelling and coding.
 3. Compute the answer with code. Load each table once and reuse it. Keep outputs short \
@@ -121,8 +126,8 @@ def answer_reply(answer: str, summary: str, flags: list[str]) -> str:
 
 @tool(name="read_file")
 def read_file(path: str, start_line: int = 1, ctx: ToolContext = None) -> str:
-    """Read a text file in the workspace (a manual, a readme, a small CSV or JSON), a page
-    of lines at a time.
+    """Read a document in the workspace (a manual, a readme, notes) a page at a time.
+    Load tables and JSON data with run_python instead (pd.read_csv, json.load).
 
     Args:
         path: Workspace-relative path, e.g. "datasets/dabstep/manual.md" or "data/notes.txt".
@@ -134,15 +139,21 @@ def read_file(path: str, start_line: int = 1, ctx: ToolContext = None) -> str:
     file = agent.readable(path)
     if not file.is_file():
         raise ToolError(f"{path} is not a file. Use run_python to list folders.")
-    if file.stat().st_size > READ_MAX_BYTES:
-        raise ToolError(f"{path} is {file.stat().st_size:,} bytes; load it with run_python instead.")
+    size = file.stat().st_size
+    if size > READ_MAX_BYTES or (file.suffix.lower() in DATA_SUFFIXES and size > DATA_READ_MAX_BYTES):
+        loader = "json.load" if file.suffix.lower() == ".json" else "pandas"
+        raise ToolError(f"{path} is {size:,} bytes of data: load it with run_python ({loader}) "
+                        "and print its structure, not the whole file.")
     try:
         lines = file.read_text(encoding="utf-8").splitlines()
     except UnicodeDecodeError:
         raise ToolError(f"{path} isn't a text file; open it with run_python.") from None
     start = max(1, start_line)
-    end = min(len(lines), start + READ_LINES - 1)
-    page = "\n".join(lines[start - 1:end])
+    end, chars = start - 1, 0
+    while end < len(lines) and (end == start - 1 or chars + len(lines[end]) + 1 <= READ_PAGE_CHARS):
+        chars += len(lines[end]) + 1
+        end += 1
+    page = "\n".join(lines[start - 1:end])[:READ_PAGE_CHARS]
     more = (f"\n[lines {start}-{end} of {len(lines)}; next: start_line={end + 1}]"
             if end < len(lines) else f"\n[lines {start}-{end} of {len(lines)}; end of file]")
     text = page + more
@@ -304,6 +315,13 @@ class AnalystAgent(BaseAgent):
         if (root / DATASETS_DIR) in lexical.parents and file.parent in self.dataset_roots:
             return file
         raise ToolError(f"{path} links outside the workspace")
+
+    def format_observation(self, result: ToolResult) -> str:
+        """Tool results up to OBSERVATION_CHARS: a read_file page fits whole (run_python clips
+        its own output to OUTPUT_CHARS). The base loop's 10,000 cut a 22 kB manual page in
+        half, and the agent re-read it three times."""
+        text = f"Error: {result.content}" if result.is_error else result.content
+        return truncate(text, OBSERVATION_CHARS)
 
     # ------------------------------------------------------------ evidence
 
