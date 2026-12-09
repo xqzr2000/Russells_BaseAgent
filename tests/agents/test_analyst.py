@@ -21,6 +21,7 @@ from baseagent.agents.analyst.answer_format import (
     rule_for,
 )
 from baseagent.core.delegation import SubAgentPool
+from baseagent.core.tools import ToolContext, ToolError
 from baseagent.core.workspace import Workspace
 
 NA = " If a question does not have a relevant or applicable answer for the task, please respond with 'Not Applicable'"
@@ -205,6 +206,10 @@ async def test_answers_with_the_exact_answer_and_summary(analyst):
     finally:
         await agent.close()
     assert result.stop_reason == "final" and result.steps == 3
+    # Live run 1 (Dec 9): read_file refused every linked dataset file; the tests didn't look.
+    tool_ends = [e for e in agent.transcript if e.get("type") == "tool_end"]
+    assert [e["is_error"] for e in tool_ends] == [False, False, False], tool_ends
+    assert "has_fraudulent_dispute" in tool_ends[0]["content"]
     assert result.final_text.startswith("**Answer:** `NL`") and "How I got it" in result.final_text
     submission = agent.state["submission"]
     assert submission == {"answer": "NL", "summary": "Counted payments.csv rows by issuing_country; NL has 2 of 3.",
@@ -304,3 +309,26 @@ def test_jack_can_delegate_to_the_analyst():
 
     jack = CoordinatorAgent(ScriptedLLM([]))
     assert "analyst" in SubAgentPool(jack).available()
+
+
+async def test_read_file_reaches_linked_datasets_but_nothing_else_outside(analyst, tmp_path):
+    (tmp_path / "secret.txt").write_text("not for the agent")
+    agent = analyst([])
+    try:
+        await agent.ensure_ready()
+        ctx = ToolContext(agent, "c1")
+        assert "has_fraudulent_dispute" in agent.tools["read_file"].handler(path="datasets/dabstep/manual.md", ctx=ctx)
+        (agent.workspace.root / "notes.md").write_text("line 1\nline 2\n")
+        assert agent.tools["read_file"].handler(path="notes.md", ctx=ctx).startswith("line 1")
+        for path in ("../secret.txt", "datasets/../../secret.txt", "/etc/hostname"):
+            with pytest.raises(ToolError, match="outside the workspace"):
+                agent.readable(path)
+        (agent.workspace.root / "sneaky.txt").symlink_to(tmp_path / "secret.txt")
+        with pytest.raises(ToolError, match="links outside"):
+            agent.readable("sneaky.txt")
+        (agent.workspace.root / "datasets" / "dabstep" / "tasks.jsonl").symlink_to(
+            tmp_path / "data" / "dabstep" / "data" / "tasks" / "dev.jsonl")
+        with pytest.raises(ToolError, match="links outside"):  # only the linked context folder
+            agent.readable("datasets/dabstep/tasks.jsonl")
+    finally:
+        await agent.close()
