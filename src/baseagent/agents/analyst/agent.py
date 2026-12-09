@@ -23,6 +23,7 @@ questions are about are linked, never a benchmark's task files with their answer
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -68,7 +69,7 @@ Environment
 - Tools: read_file (documents, in pages), run_python (a persistent Python session: variables, \
 imports and loaded tables persist between calls) and submit_answer.
 - Already imported in run_python: pandas as pd, numpy as np, json. The working directory is \
-the chat workspace; uploaded files are in data/.
+the chat workspace; files the user uploads, if any, are in data/.
 {datasets}
 
 How to work
@@ -127,13 +128,10 @@ def read_file(path: str, start_line: int = 1, ctx: ToolContext = None) -> str:
         path: Workspace-relative path, e.g. "datasets/dabstep/manual.md" or "data/notes.txt".
         start_line: First line to read (1-based). The reply says where the next page starts.
     """
-    workspace: Workspace | None = ctx.agent.workspace
-    if workspace is None:
+    agent: AnalystAgent = ctx.agent
+    if agent.workspace is None:
         raise ToolError("This chat has no workspace.")
-    try:
-        file = workspace.resolve(path)
-    except ValueError as exc:
-        raise ToolError(str(exc)) from None
+    file = agent.readable(path)
     if not file.is_file():
         raise ToolError(f"{path} is not a file. Use run_python to list folders.")
     if file.stat().st_size > READ_MAX_BYTES:
@@ -241,6 +239,7 @@ class AnalystAgent(BaseAgent):
         super().__init__(*args, **kwargs)
         self.kernel = KernelSandbox()
         self.datasets: dict[str, list[str]] = {}  # linked dataset -> its file names
+        self.dataset_roots: set[Path] = set()  # the real folders those links point into
 
     # ------------------------------------------------------------ resources
 
@@ -249,6 +248,7 @@ class AnalystAgent(BaseAgent):
             self.workspace = Workspace(ROOT / "workspace" / self.session_id)
         self.workspace.ensure()
         self.datasets = link_datasets(self.workspace, ROOT / "data")
+        self.dataset_roots = {(ROOT / "data" / DATASETS[name]).resolve() for name in self.datasets}
 
     async def ensure_kernel(self) -> None:
         if not self.kernel.running:
@@ -289,6 +289,21 @@ class AnalystAgent(BaseAgent):
         if message.get("tool_calls"):
             return False
         return not self.state.get("guidelines")
+
+    def readable(self, path: str) -> Path:
+        """The file ``path`` names, if this agent may read it: inside the workspace, or a
+        file of a linked dataset reached through ``datasets/`` (its links point outside the
+        workspace, so ``Workspace.resolve``, which follows links, would refuse it)."""
+        root = self.workspace.root
+        lexical = Path(os.path.normpath(root / path))
+        if lexical != root and root not in lexical.parents:
+            raise ToolError(f"{path} is outside the workspace")
+        file = lexical.resolve()
+        if file == root or root in file.parents:
+            return file
+        if (root / DATASETS_DIR) in lexical.parents and file.parent in self.dataset_roots:
+            return file
+        raise ToolError(f"{path} links outside the workspace")
 
     # ------------------------------------------------------------ evidence
 
