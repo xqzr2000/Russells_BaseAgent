@@ -21,7 +21,7 @@ from baseagent.agents.analyst.answer_format import (
     rule_for,
 )
 from baseagent.core.delegation import SubAgentPool
-from baseagent.core.tools import ToolContext, ToolError
+from baseagent.core.tools import ToolContext, ToolError, ToolResult
 from baseagent.core.workspace import Workspace
 
 NA = " If a question does not have a relevant or applicable answer for the task, please respond with 'Not Applicable'"
@@ -330,5 +330,37 @@ async def test_read_file_reaches_linked_datasets_but_nothing_else_outside(analys
             tmp_path / "data" / "dabstep" / "data" / "tasks" / "dev.jsonl")
         with pytest.raises(ToolError, match="links outside"):  # only the linked context folder
             agent.readable("datasets/dabstep/tasks.jsonl")
+    finally:
+        await agent.close()
+
+
+async def test_read_file_pages_fit_and_data_files_go_to_python(analyst, tmp_path):
+    # Hard dev question, Dec 9: a 400-line page of the 22 kB manual was cut at 10,000
+    # characters, so the agent re-read it from three places; fees.json was paged as text.
+    agent = analyst([])
+    try:
+        await agent.ensure_ready()
+        ctx = ToolContext(agent, "c1")
+        read = agent.tools["read_file"].handler
+        manual = "\n".join(f"Line {i}: " + "fee rules and definitions " * 3 for i in range(1, 251))
+        (agent.workspace.root / "manual.md").write_text(manual)
+        assert 21_000 < len(manual) < 23_000  # the size of DABStep's manual.md
+        page = read(path="manual.md", ctx=ctx)
+        assert "Line 1:" in page and "Line 250:" in page and page.endswith("end of file]")
+        assert agent.format_observation(ToolResult(page)) == page  # not cut by the loop
+
+        long_doc = "\n".join(f"Row {i} " + "x" * 200 for i in range(1, 501))  # about 105 kB
+        (agent.workspace.root / "long.md").write_text(long_doc)
+        first = read(path="long.md", ctx=ctx)
+        next_line = int(first.rsplit("start_line=", 1)[1].rstrip("]"))
+        assert len(first) < 25_000 and f"Row {next_line - 1} " in first
+        assert read(path="long.md", start_line=next_line, ctx=ctx).startswith(f"Row {next_line} ")
+
+        (agent.workspace.root / "fees.json").write_text(json.dumps([{"ID": i, "fixed_amount": 0.1}
+                                                                   for i in range(2000)], indent=2))
+        with pytest.raises(ToolError, match=r"load it with run_python \(json.load\)"):
+            read(path="fees.json", ctx=ctx)
+        (agent.workspace.root / "small.json").write_text('{"a": 1}')
+        assert read(path="small.json", ctx=ctx).startswith('{"a": 1}')
     finally:
         await agent.close()
