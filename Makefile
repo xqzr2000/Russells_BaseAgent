@@ -1,4 +1,4 @@
-.PHONY: setup knowledge colab-setup colab-login colab-check dev start stop dev-log server web test typecheck check build serve clean sandbox-images test-docker eval-card
+.PHONY: setup knowledge colab-setup colab-login colab-check dev start stop dev-log server web test typecheck check build serve clean sandbox-images test-docker eval-card dabstep-data eval-dabstep dabstep-check dabstep-scores
 
 setup:            ## install Python (uv) and UI (npm) dependencies
 	uv sync
@@ -44,6 +44,21 @@ test:             ## Python tests (offline, no API calls)
 
 eval-card:        ## grade the newest card-CNN Colab run (or NOTEBOOK=workspace/<chat>/outputs/baseagent-*/analysis.ipynb)
 	uv run python evals/card_cnn/grader.py $(NOTEBOOK)
+
+# DABStep (eval case 2). huggingface-hub is added for these commands only (--with).
+DABSTEP = uv run --with "huggingface-hub>=0.36" python evals/dabstep/dabstep.py
+
+dabstep-data:     ## download DABStep tasks + context files into data/dabstep/ at the pinned revision
+	$(DABSTEP) data
+
+eval-dabstep:     ## score an answers file on the 10 dev tasks: make eval-dabstep ANSWERS=path.jsonl
+	$(DABSTEP) grade $(ANSWERS)
+
+dabstep-check:    ## check an answers file before submitting: make dabstep-check ANSWERS=path.jsonl
+	$(DABSTEP) check $(ANSWERS)
+
+dabstep-scores:   ## our submission's per-task results: make dabstep-scores ORG=... AGENT=...
+	$(DABSTEP) scores --organisation "$(ORG)" --agent "$(AGENT)"
 
 sandbox-images:   ## build the code runner's image (needs Docker)
 	docker build -t baseagent-runner:1 docker/runner

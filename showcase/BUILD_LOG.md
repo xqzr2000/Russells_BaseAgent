@@ -2,6 +2,16 @@
 
 Newest first. Task entries link their folder; PR numbers link the code.
 
+## 2026-12-09 · DABStep starts; Kaggle Playground dropped
+
+- The Kaggle Playground task is dropped: starting from a competition's web page needs a
+  browser, and browsing costs too many tokens on a paid API for now. DABStep, the flagship,
+  starts now instead of late January.
+- Eval case 2, [`evals/dabstep/`](../evals/dabstep/): a pinned, checksummed download of the
+  tasks and context files; the leaderboard's own scorer for the 10 dev questions; a check
+  that an answers file will be accepted; and a command that fetches only our own
+  submissions' per-question results, never other agents' answers.
+
 ## 2026-12-05 · Card classifier closed (run 8)
 
 - Task 01 closes after run 8, agreed beforehand as the last run: 11/11 grader checks, one
