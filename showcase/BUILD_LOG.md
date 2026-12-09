@@ -2,6 +2,19 @@
 
 Newest first. Task entries link their folder; PR numbers link the code.
 
+## 2026-12-09 · The data analyst
+
+- A new delegate specialist, the **data analyst** ([`agents/analyst/`](../src/baseagent/agents/analyst/)),
+  for DABStep: one precise question, one short answer in the required format, and a
+  summary of how it was found. No notebook: a Python session, documents read in pages,
+  outputs kept short, because a full run is 450 questions.
+- `submit_answer` checks the answer's **format** against the question's guidelines (all
+  38 DABStep guideline patterns map to 8 answer shapes) and its **evidence** (every number
+  and name must have appeared in a tool output). A failed check refuses once, then accepts
+  with a flag: enforced, but a wrong checker can't block a question forever.
+- The benchmark's context files are linked read-only into each chat; the task files with
+  the dev answers are not.
+
 ## 2026-12-09 · DABStep starts; Kaggle Playground dropped
 
 - The Kaggle Playground task is dropped: starting from a competition's web page needs a

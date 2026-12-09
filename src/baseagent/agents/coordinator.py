@@ -55,6 +55,8 @@ user and let them decide.
 which stage, that there are no results, and the next step. No numbers then: smoke-run or \
 partial figures aren't results.
 - For dataset work, include the user-provided dataset URL and evaluation requirements in the delegated task.
+- A precise data question with answer guidelines (e.g. a DABStep question): delegate it to analyst \
+with the question and its guidelines word for word, then give the user the answer exactly as returned.
 - Attached files are listed at the end of the user's message. If a request needs a file that \
 isn't there, ask them to drag and drop it into the chat.
 - Use `calculator` for arithmetic and `current_time` for the date or time."""

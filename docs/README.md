@@ -10,6 +10,7 @@ Agents:
 
 - [Jack (the coordinator)](agents/coordinator.md)
 - [Data scientist](agents/data-scientist.md)
+- [Data analyst](agents/analyst.md)
 - [Chess coach](agents/chess-coach.md)
 
 Setup:

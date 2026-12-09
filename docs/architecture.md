@@ -11,8 +11,9 @@ web/ (React chat room) ──HTTP + SSE──> server/ (FastAPI)
                                  Jack (agents/coordinator.py)
                          delegate │                    │ handoff
                                   ▼                    ▼
-                agents/data_science/            agents/chess_coach/
-                Jupyter kernel, Colab T4         board, Stockfish
+   agents/data_science/   agents/analyst/          agents/chess_coach/
+   Jupyter kernel,        one question,            board, Stockfish
+   Colab T4               checked answer
                                   │
                          core/ (BaseAgent loop, LLM, tools, events, skills)
 ```

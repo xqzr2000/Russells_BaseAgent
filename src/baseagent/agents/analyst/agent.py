@@ -1,0 +1,325 @@
+"""The data analyst: one precise question about data files, one short checked answer.
+
+Where the data scientist builds notebooks, the analyst answers a question like
+"Which issuing country has the most transactions?" with just "NL", in the format the
+question's guidelines ask for, plus a short summary of how it got there. It is built for
+benchmark questions (DABStep first) and runs unattended, so it is lean on tokens: a Python
+session that isn't recorded as a notebook, documents read in pages, and outputs kept short.
+
+Tools: ``read_file``, ``run_python`` and ``submit_answer``. ``submit_answer`` ends the turn
+with the answer exactly as given, after two checks:
+
+* format: the answer fits the shape the guidelines ask for (``answer_format.rule_for``);
+* evidence: every number and name in it appeared in a tool output this turn.
+
+A failed check refuses the answer once, with the reason. A second submission is accepted
+and flagged, so a wrong checker can't block a question forever; flags go in the run log.
+When the message has guidelines, the turn can only end through ``submit_answer``.
+
+Datasets downloaded into ``data/<name>/`` by make commands (e.g. ``make dabstep-data``)
+appear read-only in each chat's workspace as ``datasets/<name>/``. Only the files the
+questions are about are linked, never a benchmark's task files with their answers.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any
+
+from baseagent.agents import register_agent
+from baseagent.agents.analyst.answer_format import (
+    NOT_APPLICABLE,
+    Rule,
+    check_format,
+    missing_evidence,
+    rule_for,
+)
+from baseagent.agents.data_science.kernel import KernelSandbox
+from baseagent.core.agent import BaseAgent, TurnResult
+from baseagent.core.tools import ToolContext, ToolError, ToolResult, tool
+from baseagent.core.workspace import Workspace
+
+ROOT = Path(__file__).resolve().parents[4]
+KNOWLEDGE_SKILLS = ROOT / "knowledge" / "skills"  # private submodule; absent for public users
+DATASETS_DIR = "datasets"
+# name -> the folder (under the repo's data/) whose files the questions are about.
+DATASETS = {"dabstep": Path("dabstep") / "data" / "context"}
+
+SETUP_CODE = """\
+import json
+import numpy as np
+import pandas as pd
+pd.set_option("display.max_columns", 50)
+pd.set_option("display.width", 160)
+pd.set_option("display.max_rows", 40)"""
+
+READ_LINES = 400  # lines per read_file page
+READ_MAX_BYTES = 2_000_000  # bigger files: use run_python
+OUTPUT_CHARS = 6_000  # run_python output the model sees (head and tail kept)
+MIN_SUMMARY_CHARS = 20
+GUIDELINES = re.compile(r"^\s*\**\s*guidelines\s*\**\s*:\s*\**\s*", re.IGNORECASE | re.MULTILINE)
+
+SYSTEM_PROMPT = """\
+You are a data analyst. You answer one precise question about data files with a short, exact \
+answer, computed with code, in the format the question's guidelines ask for.
+
+Environment
+- Tools: read_file (documents, in pages), run_python (a persistent Python session: variables, \
+imports and loaded tables persist between calls) and submit_answer.
+- Already imported in run_python: pandas as pd, numpy as np, json. The working directory is \
+the chat workspace; uploaded files are in data/.
+{datasets}
+
+How to work
+1. Read the documentation that comes with the data (readme, manual, data dictionary) before \
+computing. Its definitions override what a column name suggests.
+2. Look before you filter: print columns, dtypes and the distinct values of the columns you \
+filter on, so your filters match the data's real spelling and coding.
+3. Compute the answer with code. Load each table once and reuse it. Keep outputs short \
+(head(), value_counts().head(20), small tables); never print a whole large table.
+4. Print the final value itself with print() at full precision (pandas tables round to 6 \
+digits), and check it: counts before and after each filter or join, and a second route to the \
+number when one is cheap.
+5. Call submit_answer with the answer in exactly the required format and a summary of one to \
+three sentences: which files, columns, filters and rules gave the answer.
+
+Answering
+- Round only at the end, to the number of decimals the guidelines ask for.
+- Answer '{na}' only when the data can't answer the question (e.g. the entity doesn't \
+exist), and say why in the summary. It is not a way out of a hard question.
+- Every number and name in your answer must appear in a tool output first: submit_answer \
+checks this, and the format, and explains any problem.
+- When cells don't depend on each other, you may call run_python several times in one \
+response."""
+
+
+def guidelines_in(message: str) -> str | None:
+    """The text after a "Guidelines:" line in a task message, if there is one."""
+    match = GUIDELINES.search(message)
+    if match is None:
+        return None
+    return message[match.end():].strip() or None
+
+
+def clip(text: str, limit: int = OUTPUT_CHARS) -> str:
+    if len(text) <= limit:
+        return text
+    keep = (limit - 100) // 2
+    return (f"{text[:keep]}\n[... {len(text) - 2 * keep} characters omitted: print less, "
+            f"e.g. head() or a summary ...]\n{text[-keep:]}")
+
+
+def answer_reply(answer: str, summary: str, flags: list[str]) -> str:
+    shown = answer if answer else "(empty: no items)"
+    text = f"**Answer:** `{shown}`\n\n**How I got it:** {summary.strip()}"
+    if flags:
+        text += "\n\n_Not verified: " + "; ".join(flags) + "._"
+    return text
+
+
+@tool(name="read_file")
+def read_file(path: str, start_line: int = 1, ctx: ToolContext = None) -> str:
+    """Read a text file in the workspace (a manual, a readme, a small CSV or JSON), a page
+    of lines at a time.
+
+    Args:
+        path: Workspace-relative path, e.g. "datasets/dabstep/manual.md" or "data/notes.txt".
+        start_line: First line to read (1-based). The reply says where the next page starts.
+    """
+    workspace: Workspace | None = ctx.agent.workspace
+    if workspace is None:
+        raise ToolError("This chat has no workspace.")
+    try:
+        file = workspace.resolve(path)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from None
+    if not file.is_file():
+        raise ToolError(f"{path} is not a file. Use run_python to list folders.")
+    if file.stat().st_size > READ_MAX_BYTES:
+        raise ToolError(f"{path} is {file.stat().st_size:,} bytes; load it with run_python instead.")
+    try:
+        lines = file.read_text(encoding="utf-8").splitlines()
+    except UnicodeDecodeError:
+        raise ToolError(f"{path} isn't a text file; open it with run_python.") from None
+    start = max(1, start_line)
+    end = min(len(lines), start + READ_LINES - 1)
+    page = "\n".join(lines[start - 1:end])
+    more = (f"\n[lines {start}-{end} of {len(lines)}; next: start_line={end + 1}]"
+            if end < len(lines) else f"\n[lines {start}-{end} of {len(lines)}; end of file]")
+    text = page + more
+    ctx.agent.record_output(text)
+    return text
+
+
+@tool(name="run_python", timeout=3600)  # the kernel enforces settings.tool_timeout and interrupts
+async def run_python(code: str, ctx: ToolContext = None) -> ToolResult:
+    """Run Python in the persistent session, like a notebook cell: variables, imports and
+    loaded tables persist between calls. Print what you need to see.
+
+    Args:
+        code: Python source.
+    """
+    agent: AnalystAgent = ctx.agent
+    if not code.strip():
+        raise ToolError("code is empty.")
+    await agent.ensure_kernel()
+    result = await agent.kernel.execute(code, timeout=agent.settings.tool_timeout)
+    if result.status == "restarted":
+        await agent.kernel.execute(SETUP_CODE, timeout=120)
+        agent.state["restarts"] = agent.state.get("restarts", 0) + 1
+    text = result.text() or "(no output: print what you need to see)"
+    agent.record_output(text)
+    agent.state.setdefault("code", []).append(code)
+    return ToolResult(clip(text), is_error=not result.ok)
+
+
+@tool(name="submit_answer", exclusive=True)
+def submit_answer(answer: str, summary: str, ctx: ToolContext = None) -> ToolResult:
+    """Give the final answer and end the question.
+
+    Args:
+        answer: Exactly the answer, in the format the guidelines ask for: e.g. "NL", "0.53",
+            "A, B, C", or "Not Applicable". Nothing else: no units, quotes or explanation.
+        summary: One to three sentences on how you got it: which files, columns, filters and
+            rules. Required.
+    """
+    agent: AnalystAgent = ctx.agent
+    answer = answer.strip()
+    if len(summary.strip()) < MIN_SUMMARY_CHARS:
+        raise ToolError("Give a summary of how you got the answer (one to three sentences).")
+    rule: Rule | None = agent.state.get("rule")
+    format_problems = check_format(answer, rule)
+    unseen = [] if format_problems else missing_evidence(answer, rule, agent.evidence())
+    problems = list(format_problems)
+    if unseen:
+        problems.append("not in any tool output this turn: " + ", ".join(unseen[:8]) +
+                        " (print the final value itself, at full precision, before submitting)")
+    refusals = agent.state.get("refusals", 0)
+    if problems and refusals == 0:
+        agent.state["refusals"] = 1
+        expected = f" Expected: {rule.describe()}." if rule else ""
+        raise ToolError("Answer not accepted: " + "; ".join(problems) + "." + expected +
+                        " Fix it and call submit_answer again.")
+    flags = []
+    if format_problems:
+        flags.append("format (" + "; ".join(format_problems) + ")")
+    if unseen:
+        flags.append("evidence (" + ", ".join(unseen[:8]) + " not seen in an output)")
+    if rule is None and agent.state.get("guidelines"):
+        flags.append("format (no rule for these guidelines)")
+    agent.state["submission"] = {
+        "answer": answer, "summary": summary.strip(), "flags": flags,
+        "rule": rule.kind if rule else None, "refusals": refusals,
+        "not_applicable": answer == NOT_APPLICABLE,
+    }
+    return ToolResult(answer_reply(answer, summary, flags), end_turn=True)
+
+
+@register_agent
+class AnalystAgent(BaseAgent):
+    name = "analyst"
+    title = "Data analyst"
+    description = (
+        "Answers a precise question about data files (tables plus their documentation) with a "
+        "short, exact answer in the required format, computed in Python, and says how it got "
+        "it. Paste a question and its answer guidelines, e.g. a DABStep question."
+    )
+    brief = ("Answers one precise question about data files with a short, exact answer in a "
+             "required format, and says how. Give it the question and any format guidelines.")
+    delegatable = True
+    optional_skills_dirs = (KNOWLEDGE_SKILLS,)
+    examples = [
+        "Which issuing country has the highest number of transactions in the DABStep payments "
+        "data?\n\nGuidelines: Answer must be just the country code. If a question does not have "
+        "a relevant or applicable answer for the task, please respond with 'Not Applicable'.",
+    ]
+    default_settings = {"max_steps": 30, "tool_timeout": 120, "compact_threshold_tokens": 60_000,
+                        "max_output_tokens": 16_000}
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.kernel = KernelSandbox()
+        self.datasets: dict[str, list[str]] = {}  # linked dataset -> its file names
+
+    # ------------------------------------------------------------ resources
+
+    async def setup(self) -> None:
+        if self.workspace is None:  # running outside the server (scripts, tests)
+            self.workspace = Workspace(ROOT / "workspace" / self.session_id)
+        self.workspace.ensure()
+        self.datasets = link_datasets(self.workspace, ROOT / "data")
+
+    async def ensure_kernel(self) -> None:
+        if not self.kernel.running:
+            await self.kernel.start(self.workspace.root)
+            result = await self.kernel.execute(SETUP_CODE, timeout=120)
+            if not result.ok:
+                raise ToolError(f"The Python session failed to start: {result.error or result.text()}")
+
+    async def close(self) -> None:
+        await self.kernel.shutdown()
+
+    # ------------------------------------------------------------ prompt and turn
+
+    def system_prompt(self) -> str:
+        if self.datasets:
+            lines = ["- Datasets (read-only):"]
+            for name, files in self.datasets.items():
+                lines.append(f"  - {DATASETS_DIR}/{name}/: " + ", ".join(files))
+            datasets = "\n".join(lines)
+        else:
+            datasets = "- No shared datasets are linked in this chat."
+        return SYSTEM_PROMPT.format(datasets=datasets, na=NOT_APPLICABLE)
+
+    def get_tools(self):
+        return [read_file, run_python, submit_answer]
+
+    async def run(self, user_message: str, via: str | None = None) -> TurnResult:
+        guidelines = guidelines_in(user_message)
+        # Per-question state: the previous question's evidence and refusals don't carry over.
+        for key in ("outputs", "code", "refusals", "submission", "restarts"):
+            self.state.pop(key, None)
+        self.state["guidelines"] = guidelines
+        self.state["rule"] = rule_for(guidelines)
+        return await super().run(user_message, via)
+
+    def is_final(self, message: dict[str, Any]) -> bool:
+        """With guidelines, only submit_answer ends the turn; a plain reply gets a nudge."""
+        if message.get("tool_calls"):
+            return False
+        return not self.state.get("guidelines")
+
+    # ------------------------------------------------------------ evidence
+
+    def record_output(self, text: str) -> None:
+        self.state.setdefault("outputs", []).append(text)
+
+    def evidence(self) -> str:
+        return "\n".join(self.state.get("outputs", []))
+
+
+def link_datasets(workspace: Workspace, data_root: Path) -> dict[str, list[str]]:
+    """Link each downloaded dataset's question files into ``datasets/<name>/`` (read-only).
+
+    Each file is linked one by one, so nothing else in the download (such as a benchmark's
+    task files, which hold answers) is reachable through the link folder.
+    """
+    linked: dict[str, list[str]] = {}
+    for name, relative in DATASETS.items():
+        source = data_root / relative
+        if not source.is_dir():
+            continue
+        target = workspace.root / DATASETS_DIR / name
+        target.mkdir(parents=True, exist_ok=True)
+        files = sorted(p for p in source.iterdir() if p.is_file())
+        for file in files:
+            file.chmod(0o444)  # read-only: checked against data.lock.json, never edited
+            link = target / file.name
+            if link.is_symlink() or link.exists():
+                if link.is_symlink() and link.resolve() == file.resolve():
+                    continue
+                link.unlink()
+            link.symlink_to(file.resolve())
+        linked[name] = [file.name for file in files]
+    return linked
