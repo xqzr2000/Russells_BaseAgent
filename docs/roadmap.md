@@ -1,6 +1,6 @@
 # Roadmap
 
-Updated 2026-11-30. The detailed plan lives in
+Updated 2026-12-09. The detailed plan lives in
 [Russell-Study-ML](https://github.com/xqzr2000/Russell-Study-ML#2-order-to-fall-2027);
 this is the BaseAgent part of it.
 
@@ -19,26 +19,28 @@ Settings. See the [build log](../showcase/BUILD_LOG.md) for progress.
 | Dates | Task | Status |
 | --- | --- | --- |
 | Oct – Nov 2026 | BaseAgent core, Jack, chess coach, Colab T4 runs, knowledge skills | done |
-| Nov 30 – Dec 13 | Close the card-classifier task: last harness fixes, one confirming run | committed |
-| Dec 14 – Jan 24 | One Kaggle Playground Series competition (tabular, live leaderboard) | committed |
-| Jan 25 – Mar 28 | **DABStep**, the flagship: a multi-step data-analysis benchmark over documents and tables | committed |
+| Nov 30 – Dec 5 | Close the card-classifier task: last harness fixes, one confirming run | done |
+| Dec 9 – Mar 28 | **DABStep**, the flagship: a multi-step data-analysis benchmark over documents and tables | committed |
 | Mar 29 – May 2 | **Spider 2.0-Lite**, SQLite part: text-to-SQL with table retrieval | flex: shrinks first |
 | May 3 – Jun 30 | Deploy, monitor, A/B test two harness versions; Jack's recruiter abilities; public URL | committed |
 
 Russell has about 3 hours a week, so a few tasks done well beat many done fast.
+
+**Changed on 2026-12-09:** the Kaggle Playground competition is dropped. Its point was Jack
+starting from a competition's web page, and reading those pages needs a browser, which costs
+too many tokens on a paid API for now. The card classifier remains the Kaggle task, and DABStep
+starts now with about 16 weeks instead of 9.
 
 ## What gets built along the way
 
 - **For the benchmarks:** a batch runner that runs the agent over many questions without
   supervision, a document-reading tool, a SQLite tool with schema search, answer-format
   checks, and failure reports. Each benchmark gets an `evals/` folder.
-- **For the Kaggle competition:** a fixed CV split saved to disk, one idea per experiment
-  with its CV score, and a reproducible submission.
 - **For deployment:** visitor and owner modes (visitors only talk to Jack), cost limits,
   prompt-injection tests, monitoring, and a measured A/B test.
 - **Later:** a Claude Code sandbox for heavier coding, on the existing runner.
 
 ## Parked
 
-A chemistry-dataset challenge, more Kaggle competitions, a course-learning mode, Jack in
+A chemistry-dataset challenge, Kaggle competitions, web browsing for Jack, a course-learning mode, Jack in
 3D, and the rest of the chess coach's plan ([chess coach](agents/chess-coach.md#not-built-yet)).

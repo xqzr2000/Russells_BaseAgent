@@ -15,3 +15,6 @@ web/*.tsbuildinfo
 # Runtime output: chat logs, and each chat's uploads and notebooks
 runs/
 workspace/
+
+# Benchmark data (make dabstep-data)
+/data/

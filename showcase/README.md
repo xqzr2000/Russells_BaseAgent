@@ -9,9 +9,8 @@ Pick a task you're interested in and open its folder:
 | # | Task | What it shows | Status |
 | --- | --- | --- | --- |
 | 01 | [Card classifier](01-card-cnn/): a small CNN on a Kaggle image dataset, trained on a Colab T4 | Building the harness: dataset probe, smoke run before the GPU, skills, a grader | closed 2026-12-05 |
-| 02 | Kaggle Playground Series competition (tabular) | Classic DS on a live leaderboard: CV, experiments, submissions | planned (Dec – Jan) |
-| 03 | DABStep benchmark | Multi-step analysis over documents and tables, run unattended, scored automatically | planned (Feb – Mar) |
-| 04 | Spider 2.0-Lite, SQLite part | Text-to-SQL with schema retrieval | planned (Apr) |
+| 02 | DABStep benchmark | Multi-step analysis over documents and tables, run unattended, scored automatically | started 2026-12-09 (to Mar) |
+| 03 | Spider 2.0-Lite, SQLite part | Text-to-SQL with schema retrieval | planned (Apr) |
 
 ## In each task folder
 
