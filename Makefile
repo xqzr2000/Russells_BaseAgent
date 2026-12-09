@@ -1,4 +1,4 @@
-.PHONY: setup knowledge colab-setup colab-login colab-check dev start stop dev-log server web test typecheck check build serve clean sandbox-images test-docker eval-card dabstep-data eval-dabstep dabstep-check dabstep-scores
+.PHONY: setup knowledge colab-setup colab-login colab-check dev start stop dev-log server web test typecheck check build serve clean sandbox-images test-docker eval-card dabstep-data eval-dabstep dabstep-check dabstep-scores dabstep-run
 
 setup:            ## install Python (uv) and UI (npm) dependencies
 	uv sync
@@ -53,6 +53,9 @@ dabstep-data:     ## download DABStep tasks + context files into data/dabstep/ a
 
 eval-dabstep:     ## score an answers file on the 10 dev tasks: make eval-dabstep ANSWERS=path.jsonl
 	$(DABSTEP) grade $(ANSWERS)
+
+dabstep-run:      ## run the analyst over DABStep: SPLIT=dev|default TAG=v1 [TASKS=5,49 CAP=5 WORKERS=3] or RUN=<folder> to continue
+	uv run python evals/dabstep/run.py $(if $(RUN),--run $(RUN),--split $(or $(SPLIT),dev) --tag $(or $(TAG),v1) $(if $(TASKS),--tasks $(TASKS))) $(if $(CAP),--cap $(CAP)) $(if $(WORKERS),--workers $(WORKERS))
 
 dabstep-check:    ## check an answers file before submitting: make dabstep-check ANSWERS=path.jsonl
 	$(DABSTEP) check $(ANSWERS)
