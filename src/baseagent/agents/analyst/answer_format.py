@@ -45,7 +45,7 @@ class Rule:
     decimals: int | None = None  # "rounded to N decimals"
     percent: bool = False  # a percentage: a trailing % is allowed
     empty_ok: bool = False  # "If the answer is an empty list, reply with an empty string"
-    item: str | None = None  # list items' own shape: "country_code"
+    item: str | None = None  # list items' own shape: "country_code"; for name_fee, "aci"
     text: str = ""  # the guideline it came from
 
     def describe(self) -> str:
@@ -72,7 +72,9 @@ def rule_for(guidelines: str | None) -> Rule | None:
     if "[grouping_i: amount_i" in low:
         return Rule("grouped", decimals=decimals, text=g)
     if "{card_scheme}:{fee}" in low:
-        return Rule("name_fee", decimals=decimals, text=g)
+        # "the selected ACI ... in this format: {card_scheme}:{fee}": the part before the colon
+        # is an ACI letter, whatever the placeholder is called (v1 answered "NexPay:0.20").
+        return Rule("name_fee", decimals=decimals, item="aci" if "selected aci" in low else None, text=g)
     if "in the form 'x. y'" in low:
         return Rule("option", text=g)
     if "just one letter" in low:
@@ -145,8 +147,12 @@ def check_format(answer: str, rule: Rule | None) -> list[str]:
     elif kind == "name_fee":
         match = NAME_FEE.match(answer)
         if not match:
-            problems.append(f"expected name:number, e.g. GlobalCard:0.12; got {answer!r}")
+            example = "E:0.12" if rule.item == "aci" else "GlobalCard:0.12"
+            problems.append(f"expected name:number, e.g. {example}; got {answer!r}")
         else:
+            if rule.item == "aci" and not LETTER.match(match.group(1).strip()):
+                problems.append(f"the part before ':' must be the selected ACI's letter (e.g. E), "
+                                f"not {match.group(1).strip()!r}")
             too_precise(match.group(2), "the fee")
     elif kind == "grouped":
         if not (answer.startswith("[") and answer.endswith("]")):

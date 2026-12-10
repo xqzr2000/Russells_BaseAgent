@@ -1,4 +1,4 @@
-.PHONY: setup knowledge colab-setup colab-login colab-check dev start stop dev-log server web test typecheck check build serve clean sandbox-images test-docker eval-card dabstep-data eval-dabstep dabstep-check dabstep-scores dabstep-run
+.PHONY: setup knowledge colab-setup colab-login colab-check dev start stop dev-log server web test typecheck check build serve clean sandbox-images test-docker eval-card dabstep-data eval-dabstep dabstep-check dabstep-scores dabstep-run dabstep-regress
 
 setup:            ## install Python (uv) and UI (npm) dependencies
 	uv sync
@@ -56,6 +56,10 @@ eval-dabstep:     ## score an answers file on the 10 dev tasks: make eval-dabste
 
 dabstep-run:      ## run the analyst over DABStep: SPLIT=dev|default TAG=v1 [TASKS=5,49 CAP=5 WORKERS=3] or RUN=<folder> to continue
 	uv run python evals/dabstep/run.py $(if $(RUN),--run $(RUN),--split $(or $(SPLIT),dev) --tag $(or $(TAG),v1) $(if $(TASKS),--tasks $(TASKS))) $(if $(CAP),--cap $(CAP)) $(if $(WORKERS),--workers $(WORKERS))
+
+dabstep-regress:  ## rerun questions an earlier submission got right and compare: make dabstep-regress SCORES=<task_scores.jsonl> [N=40]
+	uv run python evals/dabstep/run.py --split default --tag $(or $(TAG),regress) --tasks $$(uv run python evals/dabstep/dabstep.py sample $(SCORES) --n $(or $(N),40)) $(if $(CAP),--cap $(CAP)) && \
+	uv run python evals/dabstep/dabstep.py regress $(SCORES) $$(ls -td runs/dabstep/$(or $(TAG),regress)-default-*/ | head -1)answers.jsonl
 
 dabstep-check:    ## check an answers file before submitting: make dabstep-check ANSWERS=path.jsonl
 	$(DABSTEP) check $(ANSWERS)

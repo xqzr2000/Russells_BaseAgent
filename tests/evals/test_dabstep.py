@@ -199,3 +199,24 @@ def test_own_score_files_picks_exactly_our_submission():
 def test_own_score_files_refuses_names_the_leaderboard_would_refuse(organisation, agent):
     with pytest.raises(ValueError):
         dabstep.own_score_files(REPO_FILES, organisation, agent)
+
+
+# ---------- regressions against our own earlier results ----------
+
+SCORES = [{"submission_id": "xqzr2000-Jack-v1", "task_id": str(i), "score": i % 2 == 0, "level": "hard",
+           "agent_answer": f"{i}.50"} for i in range(1, 21)]
+
+
+def test_sample_takes_only_questions_we_got_right_and_is_repeatable():
+    picked = dabstep.sample_correct(SCORES, 5, seed=1)
+    assert len(picked) == 5 and all(int(i) % 2 == 0 for i in picked)
+    assert picked == dabstep.sample_correct(SCORES, 5, seed=1)
+    assert len(dabstep.sample_correct(SCORES, 99)) == 10
+
+
+def test_regress_counts_kept_and_changed_answers_on_our_right_ones():
+    answers = [{"task_id": "2", "agent_answer": "2.5"},      # same value: kept
+               {"task_id": "4", "agent_answer": "4.80"},     # different: a regression
+               {"task_id": "3", "agent_answer": "anything"}]  # v1 got it wrong: not counted
+    kept, changed = dabstep.regressions(SCORES, answers)
+    assert kept == ["2"] and changed == [("4", "4.50", "4.80")]

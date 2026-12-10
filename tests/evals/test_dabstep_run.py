@@ -111,13 +111,15 @@ async def test_resume_skips_finished_questions(runner):
     await run.run_all(runner.run_dir, info(), tasks[:2], runner, workers=1, cap=5.0)
     calls = dict(FakeModel.calls)
     await run.run_all(runner.run_dir, info(), tasks, runner, workers=1, cap=5.0)
-    assert FakeModel.calls["none"] == calls["none"] + 1  # only task 3 ran again
+    # only task 3 ran again: two model calls (its 'Not Applicable' is questioned once)
+    assert FakeModel.calls["none"] == calls["none"] + 2
     assert [r["task_id"] for r in run.read_results(runner.run_dir)] == ["1", "2", "3"]
 
 
 async def test_spend_cap_stops_new_questions(runner):
     tasks = [task(str(i), "none") for i in range(1, 6)]
-    one = run.cost_of({"prompt_tokens": 1000, "cached_tokens": 800, "completion_tokens": 100}, "gpt-6-luna")
+    call = run.cost_of({"prompt_tokens": 1000, "cached_tokens": 800, "completion_tokens": 100}, "gpt-6-luna")
+    one = 2 * call  # two model calls per question: 'Not Applicable' is questioned once
     reason = await run.run_all(runner.run_dir, info(), tasks, runner, workers=1, cap=one * 2.5)
     assert reason == "cap" and len(run.read_results(runner.run_dir)) == 3
 
