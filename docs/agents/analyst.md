@@ -37,7 +37,10 @@ filters used.
   answer shape: a number with at most N decimals, a comma-separated list, `name:fee`, a
   `[group: amount, ]` list sorted by amount, one letter, `X. Y`, yes/no, a name or a
   country code. These shapes cover all 38 guideline patterns in DABStep's 450 questions.
-  `Not Applicable` must be spelled exactly.
+  `Not Applicable` must be spelled exactly. For "the selected ACI ... `{card_scheme}:{fee}`",
+  the part before the colon must be an ACI letter (v1 once answered `NexPay:0.20`).
+- **Not Applicable.** Questioned once: are empty rule fields (meaning *any value*) counted as
+  matches, and is the entity really missing? In v1 it was right 1 time in 18.
 - **Evidence.** Every number and name in the answer must have appeared in a tool output
   this question. A number counts if some printed number rounds to it.
 - **Summary.** At least a sentence on how the answer was found. It becomes the

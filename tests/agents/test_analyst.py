@@ -364,3 +364,28 @@ async def test_read_file_pages_fit_and_data_files_go_to_python(analyst, tmp_path
         assert read(path="small.json", ctx=ctx).startswith('{"a": 1}')
     finally:
         await agent.close()
+
+
+def test_selected_aci_answers_must_start_with_an_aci_letter():
+    aci_rule = rule_for(GUIDELINES[4][0])  # "just the selected ACI ... {card_scheme}:{fee}"
+    assert aci_rule.item == "aci" and rule_for(GUIDELINES[3][0]).item is None
+    assert check_format("E:13.57", aci_rule) == []
+    assert any("ACI's letter" in p for p in check_format("NexPay:0.20", aci_rule))
+    assert check_format("NexPay:0.20", rule_for(GUIDELINES[3][0])) == []  # card scheme questions keep names
+
+
+async def test_not_applicable_is_questioned_once_then_accepted(analyst):
+    question = "Which country is merchant Zed in?\n\nGuidelines: Answer must be just the country code." + NA
+    agent = analyst([
+        act(call("submit_answer", {"answer": NOT_APPLICABLE, "summary": "No merchant called Zed in the data."}, "c1")),
+        act(call("submit_answer", {"answer": NOT_APPLICABLE,
+                                   "summary": "Searched merchant names case-insensitively: no Zed in any table."}, "c2")),
+    ])
+    try:
+        result = await agent.run(question)
+    finally:
+        await agent.close()
+    refusal = agent.llm.requests[1]["messages"][-1]["content"]
+    assert "empty or null field means any value" in refusal
+    assert result.final_text.startswith("**Answer:** `Not Applicable`")
+    assert agent.state["submission"]["refusals"] == 1 and agent.state["submission"]["flags"] == []

@@ -47,6 +47,20 @@ log), and at the end `summary.json` and `answers.jsonl`, the leaderboard file.
   Codespace from timing out), keep the browser tab open and the Mac awake
   (`caffeinate -i`, plugged in, lid open).
 
+## Regression check between submissions
+
+For the questions an earlier submission got right, our answer is known to be right. Rerun
+a sample of them with the new harness and compare:
+
+```bash
+make dabstep-regress SCORES=runs/dabstep/scores/data/task_scores/v1__xqzr2000-Jack-v1__10-12-2026.jsonl
+# 40 questions by default (N=...), about 10 minutes and $0.15
+```
+
+It prints every changed answer and the share kept. A changed answer is a regression (or,
+rarely, a rounding difference). It can't tell whether a wrong answer became right: only
+the leaderboard can.
+
 An answers file is the leaderboard's format, one JSON line per question:
 `{"task_id": "5", "agent_answer": "NL", "reasoning_trace": "..."}` (`reasoning_trace` is
 optional).

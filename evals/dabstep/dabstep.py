@@ -4,6 +4,8 @@
     uv run python evals/dabstep/dabstep.py grade ANSWERS.jsonl
     uv run python evals/dabstep/dabstep.py check ANSWERS.jsonl
     uv run python evals/dabstep/dabstep.py scores --organisation ORG --agent AGENT
+    uv run python evals/dabstep/dabstep.py sample SCORES.jsonl [--n 40]
+    uv run python evals/dabstep/dabstep.py regress SCORES.jsonl ANSWERS.jsonl
 
 data    Download the tasks and context files (about 25 MB, no key) into data/dabstep/ at the
         revision pinned in evals/dabstep/data.lock.json, and check every file's SHA-256.
@@ -17,6 +19,11 @@ check   Check an answers file the way the leaderboard will before submitting: on
         the 450 tasks exactly once.
 scores  After a submission, download that submission's per-task results (one file in the
         dataset's task_scores folder) and print the score by level with 95% intervals.
+sample  Print the ids of a random sample of the questions an earlier submission got right,
+        for `make dabstep-run SPLIT=default TASKS=...`.
+regress Compare a new run's answers with an earlier submission's correct answers: on those
+        questions our earlier answer was marked right, so a different answer now is a
+        regression. Uses only our own results.
 
 The answers file is the leaderboard's format: JSON lines with task_id and agent_answer,
 and optionally reasoning_trace.
@@ -185,7 +192,7 @@ def check_submission(answers: list[dict], tasks: list[Task]) -> tuple[list[str],
     blank = sum(1 for row in answers if isinstance(row.get("agent_answer"), str)
                 and not row["agent_answer"].strip())
     if blank:
-        warnings.append(f"{blank} answer(s) are blank (allowed, scored wrong)")
+        warnings.append(f"{blank} answer(s) are blank (allowed; right only if the answer is an empty list)")
     long = sum(1 for row in answers if isinstance(row.get("agent_answer"), str)
                and len(row["agent_answer"]) > 300)
     if long:
@@ -316,6 +323,51 @@ def fetch_scores(organisation: str, agent: str, out: Path = SCORES) -> int:
     return 0
 
 
+# ---------- regressions against our own earlier results ----------
+
+def own_correct(score_rows: list[dict]) -> dict[str, str]:
+    """task_id -> our answer, for the questions an earlier submission of ours got right."""
+    return {str(r["task_id"]): str(r.get("agent_answer", "")) for r in score_rows if r.get("score")}
+
+
+def sample_correct(score_rows: list[dict], n: int, seed: int = 0) -> list[str]:
+    import random
+
+    ids = sorted(own_correct(score_rows), key=lambda i: (len(i), i))
+    return sorted(random.Random(seed).sample(ids, min(n, len(ids))), key=lambda i: (len(i), i))
+
+
+def regressions(score_rows: list[dict], answers: list[dict]) -> tuple[list[str], list[tuple[str, str, str]]]:
+    """(kept, changed) on the questions both cover that the earlier run got right.
+    changed: (task_id, earlier answer, new answer)."""
+    right = own_correct(score_rows)
+    kept, changed = [], []
+    for row in answers:
+        tid = str(row.get("task_id"))
+        if tid in right:
+            new = str(row.get("agent_answer", ""))
+            (kept.append(tid) if question_scorer(new, right[tid]) else changed.append((tid, right[tid], new)))
+    return kept, changed
+
+
+def cmd_sample(path: Path, n: int, seed: int) -> int:
+    print(",".join(sample_correct(read_jsonl(path), n, seed)))
+    return 0
+
+
+def cmd_regress(scores: Path, answers_path: Path) -> int:
+    kept, changed = regressions(read_jsonl(scores), read_jsonl(answers_path))
+    total = len(kept) + len(changed)
+    if not total:
+        print("No overlap: the answers file has none of the questions the earlier run got right.")
+        return 1
+    for tid, old, new in changed:
+        print(f"CHANGED {tid:>5}: was {old[:50]!r} (right), now {new[:50]!r}")
+    print(f"\nOn {total} questions the earlier run got right: {len(kept)} kept, {len(changed)} changed "
+          f"({len(changed) / total:.0%}). A changed answer is a regression (or, rarely, a rounding difference).")
+    return 0
+
+
 # ---------- command line ----------
 
 def cmd_grade(path: Path) -> int:
@@ -349,6 +401,13 @@ def main(argv: list[str] | None = None) -> int:
     for name, text in (("grade", "score answers on the dev split"),
                        ("check", "check answers for the leaderboard")):
         sub.add_parser(name, help=text).add_argument("answers", type=Path, help="answers JSONL")
+    sample = sub.add_parser("sample", help="ids of questions an earlier submission got right")
+    sample.add_argument("scores", type=Path, help="task_scores JSONL of our earlier submission")
+    sample.add_argument("--n", type=int, default=40)
+    sample.add_argument("--seed", type=int, default=0)
+    regress = sub.add_parser("regress", help="new answers vs an earlier submission's right answers")
+    regress.add_argument("scores", type=Path, help="task_scores JSONL of our earlier submission")
+    regress.add_argument("answers", type=Path, help="the new run's answers.jsonl")
     scores = sub.add_parser("scores", help="per-task results of one of our submissions")
     scores.add_argument("--organisation", required=True)
     scores.add_argument("--agent", required=True)
@@ -360,6 +419,10 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_grade(args.answers)
         if args.command == "check":
             return cmd_check(args.answers)
+        if args.command == "sample":
+            return cmd_sample(args.scores, args.n, args.seed)
+        if args.command == "regress":
+            return cmd_regress(args.scores, args.answers)
         return fetch_scores(args.organisation, args.agent)
     except (FileNotFoundError, ValueError) as exc:
         print(exc, file=sys.stderr)

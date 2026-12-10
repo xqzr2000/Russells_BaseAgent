@@ -2,6 +2,19 @@
 
 Newest first. Task entries link their folder; PR numbers link the code.
 
+## 2026-12-10 · v1 baseline: 51.1%, and the first fixes
+
+- `Jack-v1` scored **230/450 = 51.1%** (easy 86.1%, hard 44.4%) for $1.60. The wrong
+  answers cluster in about ten question templates at 0–2 of 20, all about computing money
+  from the fee rules. Questions that only ask which rules apply scored 18/20.
+- Four causes: picking one rule when several apply (an invented tie-break); reading empty
+  rule fields as "matches nothing" (17 of 18 'Not Applicable' answers wrong); checking only
+  some of a rule's conditions; inventing conditions the question didn't ask for.
+- Fixes for v2: a general `rule-table-matching` skill with a tested matcher to copy
+  (jack-knows-it-all #3); `submit_answer` questions 'Not Applicable' once and checks that
+  an ACI answer starts with an ACI letter; `make dabstep-regress` reruns questions v1 got
+  right, to catch regressions before submitting.
+
 ## 2026-12-09 · The batch runner
 
 - `make dabstep-run` runs the data analyst over DABStep questions unattended, 3 at a time,

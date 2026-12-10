@@ -63,6 +63,11 @@ DATA_SUFFIXES = {".csv", ".tsv", ".json", ".jsonl", ".parquet", ".xlsx", ".xls"}
 DATA_READ_MAX_BYTES = 30_000  # bigger tables and JSON: load them with run_python
 OUTPUT_CHARS = 6_000  # run_python output the model sees (head and tail kept)
 MIN_SUMMARY_CHARS = 20
+NOT_APPLICABLE_CHECK = (
+    "'Not Applicable' claims the data can't answer the question. Check first: in rule or lookup "
+    "tables, an empty or null field means any value: did you count those rows as matches? Does the "
+    "entity really not exist in the data, under any spelling? If it still can't be answered, submit "
+    "'Not Applicable' again and say in the summary what you checked")
 GUIDELINES = re.compile(r"^\s*\**\s*guidelines\s*\**\s*:\s*\**\s*", re.IGNORECASE | re.MULTILINE)
 
 SYSTEM_PROMPT = """\
@@ -93,7 +98,8 @@ three sentences: which files, columns, filters and rules gave the answer.
 Answering
 - Round only at the end, to the number of decimals the guidelines ask for.
 - Answer '{na}' only when the data can't answer the question (e.g. the entity doesn't \
-exist), and say why in the summary. It is not a way out of a hard question.
+exist), and say why in the summary. It is not a way out of a hard question; submit_answer \
+asks you to confirm it once.
 - Every number and name in your answer must appear in a tool output first: submit_answer \
 checks this, and the format, and explains any problem.
 - When cells don't depend on each other, you may call run_python several times in one \
@@ -201,6 +207,10 @@ def submit_answer(answer: str, summary: str, ctx: ToolContext = None) -> ToolRes
     format_problems = check_format(answer, rule)
     unseen = [] if format_problems else missing_evidence(answer, rule, agent.evidence())
     problems = list(format_problems)
+    if answer == NOT_APPLICABLE and not format_problems:
+        # v1: 'Not Applicable' was right 1 time in 18; most came from reading empty rule
+        # fields as "matches nothing". It's a claim that needs a check, so it is questioned once.
+        problems.append(NOT_APPLICABLE_CHECK)
     if unseen:
         problems.append("not in any tool output this turn: " + ", ".join(unseen[:8]) +
                         " (print the final value itself, at full precision, before submitting)")
