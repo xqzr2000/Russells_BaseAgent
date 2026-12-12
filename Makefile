@@ -1,4 +1,4 @@
-.PHONY: setup knowledge colab-setup colab-login colab-check dev start stop dev-log server web test typecheck check build serve clean sandbox-images test-docker eval-card dabstep-data eval-dabstep dabstep-check dabstep-scores dabstep-run dabstep-regress
+.PHONY: setup knowledge colab-setup colab-login colab-check dev start stop dev-log server web test typecheck check build serve clean sandbox-images test-docker eval-card dabstep-data eval-dabstep dabstep-check dabstep-scores dabstep-run dabstep-regress dabstep-traj
 
 setup:            ## install Python (uv) and UI (npm) dependencies
 	uv sync
@@ -60,6 +60,9 @@ dabstep-run:      ## run the analyst over DABStep: SPLIT=dev|default TAG=v1 [TAS
 dabstep-regress:  ## rerun questions an earlier submission got right and compare: make dabstep-regress SCORES=<task_scores.jsonl> [N=40]
 	uv run python evals/dabstep/run.py --split default --tag $(or $(TAG),regress) --tasks $$(uv run python evals/dabstep/dabstep.py sample $(SCORES) --n $(or $(N),40)) $(if $(CAP),--cap $(CAP)) && \
 	uv run python evals/dabstep/dabstep.py regress $(SCORES) $$(ls -td runs/dabstep/$(or $(TAG),regress)-default-*/ | head -1)answers.jsonl
+
+dabstep-traj:     ## what the analyst did, step by step: make dabstep-traj RUNS="runs/dabstep/<a> runs/dabstep/<b>" [SCORES="<a scores> <b scores>"]
+	uv run python evals/dabstep/traj.py $(RUNS) $(if $(SCORES),--scores $(SCORES)) --out $(lastword $(RUNS))/trajectories.md
 
 dabstep-check:    ## check an answers file before submitting: make dabstep-check ANSWERS=path.jsonl
 	$(DABSTEP) check $(ANSWERS)

@@ -389,3 +389,58 @@ async def test_not_applicable_is_questioned_once_then_accepted(analyst):
     assert "empty or null field means any value" in refusal
     assert result.final_text.startswith("**Answer:** `Not Applicable`")
     assert agent.state["submission"]["refusals"] == 1 and agent.state["submission"]["flags"] == []
+
+
+# ---------------------------------------------------------------- v4: refusals that don't change right answers
+
+LIST_RULE = ("Answer must be a list of values in comma separated list, eg: A, B, C. If the answer is "
+             "an empty list, reply with an empty string." + NA)
+
+
+def test_long_lists_are_not_refused_for_their_length():
+    # v1-v3 (1465, 1472, 1493): a right 414-ID list (about 2,000 characters) was refused as too
+    # long, and the agent "fixed" it by switching to a method that gave a short, wrong list.
+    rule = rule_for(LIST_RULE)
+    long_list = ", ".join(str(i) for i in range(1, 600))
+    assert len(long_list) > 2000 and check_format(long_list, rule) == []
+    assert any("characters" in p for p in check_format("x" * 25_000, rule))  # runaway text still caught
+    assert any("characters" in p for p in check_format("word " * 500, rule_for("Answer must be just a number." + NA)))
+
+
+@pytest.mark.parametrize("answer", ["E", "[E]", "['E']", '["E"]', "[ E ]"])
+def test_one_letter_may_be_written_as_a_one_item_list(answer):
+    # The questions say "provide the response in a list even if there is only one value"; the
+    # guidelines say "just one letter". Both are scored right, so neither is refused.
+    assert check_format(answer, rule_for("Answer must be just one letter." + NA)) == []
+
+
+@pytest.mark.parametrize("answer", ["[E, A]", "e", "EA", "[]"])
+def test_not_one_letter(answer):
+    assert check_format(answer, rule_for("Answer must be just one letter." + NA))
+
+
+def test_a_format_refusal_says_the_value_can_stay():
+    format_only = analyst_module.refusal_message(["the number 1.234 has 3 decimals; round to 2"], [],
+                                                 rule_for("Answer must be just a number rounded to 2 decimals." + NA))
+    assert format_only.startswith("Answer not accepted. Format:") and analyst_module.FORMAT_ONLY in format_only
+    assert "Expected: a number, at most 2 decimals." in format_only
+    content_only = analyst_module.refusal_message([], ["not in any tool output this turn: 9.99"], None)
+    assert analyst_module.FORMAT_ONLY not in content_only and "9.99" in content_only
+
+
+async def test_rule_table_helpers_are_ready_in_the_python_session(analyst):
+    code = ("rules = [{'ID': 1, 'kind': [], 'code': [5]}, {'ID': 2, 'kind': ['S'], 'code': []}, "
+            "{'ID': 3, 'kind': ['R'], 'code': [5]}]\n"
+            "print([r['ID'] for r in filter_rules(rules, kind='S', code=5)])")
+    agent = analyst([
+        act(call("run_python", {"code": code}, "c1")),
+        act(call("submit_answer", {"answer": "1, 2", "summary": "filter_rules with empty fields as wildcards."}, "c2")),
+    ])
+    try:
+        result = await agent.run("Which rules apply to kind S and code 5?\n\nGuidelines: " + LIST_RULE)
+    finally:
+        await agent.close()
+    outputs = [e["content"] for e in agent.transcript if e.get("type") == "tool_end"]
+    assert outputs[0].strip() == "[1, 2]", outputs
+    assert result.final_text.startswith("**Answer:** `1, 2`")
+    assert "filter_rules(rules, field=value" in agent.full_system_prompt()

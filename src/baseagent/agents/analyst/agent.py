@@ -6,7 +6,8 @@ question's guidelines ask for, plus a short summary of how it got there. It is b
 benchmark questions (DABStep first) and runs unattended, so it is lean on tokens: a Python
 session that isn't recorded as a notebook, documents read in pages, and outputs kept short.
 
-Tools: ``read_file``, ``run_python`` and ``submit_answer``. ``submit_answer`` ends the turn
+Tools: ``read_file``, ``run_python`` and ``submit_answer``. The Python session starts with
+pandas, numpy, json and the rule-table helpers of ``baseagent.datatools.rule_tables``. ``submit_answer`` ends the turn
 with the answer exactly as given, after two checks:
 
 * format: the answer fits the shape the guidelines ask for (``answer_format.rule_for``);
@@ -52,6 +53,7 @@ SETUP_CODE = """\
 import json
 import numpy as np
 import pandas as pd
+from baseagent.datatools.rule_tables import filter_rules, in_range, is_any, match_pairs, matches
 pd.set_option("display.max_columns", 50)
 pd.set_option("display.width", 160)
 pd.set_option("display.max_rows", 40)"""
@@ -79,6 +81,11 @@ Environment
 imports and loaded tables persist between calls) and submit_answer.
 - Already imported in run_python: pandas as pd, numpy as np, json. The working directory is \
 the chat workspace; files the user uploads, if any, are in data/.
+- Also imported: tested helpers for rule tables (fees, prices, eligibility rules whose fields \
+can be empty, lists or ranges): filter_rules(rules, field=value, ...) for "which rules allow \
+these values", match_pairs(records, rules, {{rule_field: record_column}}) for every matching \
+(record, rule) pair, plus matches, in_range and is_any. In them, None, NaN and [] mean "any \
+value". Use them rather than writing your own matcher; help(match_pairs) shows the details.
 {datasets}
 
 How to work
@@ -120,6 +127,24 @@ def clip(text: str, limit: int = OUTPUT_CHARS) -> str:
     keep = (limit - 100) // 2
     return (f"{text[:keep]}\n[... {len(text) - 2 * keep} characters omitted: print less, "
             f"e.g. head() or a summary ...]\n{text[-keep:]}")
+
+
+FORMAT_ONLY = (
+    "This is only about how the answer is written, not whether it is right: keep the value and "
+    "the method that gave it, and change only the writing")
+
+
+def refusal_message(format_problems: list[str], other_problems: list[str], rule: Rule | None) -> str:
+    """Why submit_answer refused, saying which kind of problem it is. v1-v3: a format refusal
+    ("too long") read as "wrong answer" made the agent change a right method; a format problem
+    now says plainly that the value can stay."""
+    parts = []
+    if format_problems:
+        expected = f" Expected: {rule.describe()}." if rule else ""
+        parts.append("Format: " + "; ".join(format_problems) + "." + expected + " " + FORMAT_ONLY + ".")
+    if other_problems:
+        parts.append("; ".join(other_problems) + ".")
+    return "Answer not accepted. " + " ".join(parts) + " Then call submit_answer again."
 
 
 def answer_reply(answer: str, summary: str, flags: list[str]) -> str:
@@ -217,9 +242,7 @@ def submit_answer(answer: str, summary: str, ctx: ToolContext = None) -> ToolRes
     refusals = agent.state.get("refusals", 0)
     if problems and refusals == 0:
         agent.state["refusals"] = 1
-        expected = f" Expected: {rule.describe()}." if rule else ""
-        raise ToolError("Answer not accepted: " + "; ".join(problems) + "." + expected +
-                        " Fix it and call submit_answer again.")
+        raise ToolError(refusal_message(format_problems, problems[len(format_problems):], rule))
     flags = []
     if format_problems:
         flags.append("format (" + "; ".join(format_problems) + ")")

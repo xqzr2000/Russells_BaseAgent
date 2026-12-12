@@ -1,0 +1,79 @@
+"""The trajectory report: refusals that changed right answers, helper use, and flips.
+
+Logs are written the way the agent writes them (events with tool_start / tool_end); the
+questions and answers are made up.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "evals" / "dabstep"))
+import traj
+
+
+def events(*calls: tuple[str, dict, bool, str]) -> list[dict]:
+    """(tool, arguments, is_error, content) -> step / tool_start / tool_end events."""
+    out = []
+    for i, (name, args, is_error, content) in enumerate(calls, start=1):
+        cid = f"c{i}"
+        out += [{"type": "step_start", "step": i},
+                {"type": "tool_start", "step": i, "call_id": cid, "name": name, "arguments": json.dumps(args)},
+                {"type": "tool_end", "step": i, "call_id": cid, "name": name, "is_error": is_error, "content": content}]
+    return out
+
+
+def write_run(root: Path, name: str, logs: dict[str, list[dict]]) -> Path:
+    run = root / name
+    (run / "logs").mkdir(parents=True)
+    for tid, evs in logs.items():
+        (run / "logs" / f"{tid}.1.json").write_text(json.dumps({"events": evs}))
+    return run
+
+
+def write_scores(path: Path, rows: dict[str, tuple[str, bool]]) -> Path:
+    path.write_text("".join(json.dumps({"task_id": t, "agent_answer": a, "score": s, "level": "hard"}) + "\n"
+                            for t, (a, s) in rows.items()))
+    return path
+
+
+REFUSED = "Error: Answer not accepted. Format: the answer is 2,023 characters, longer than any answer of this shape."
+
+
+def test_a_refused_right_answer_that_was_changed_is_counted(tmp_path):
+    a = write_run(tmp_path, "a", {
+        "1": events(("invoke_skill", {"name": "rule-table-matching"}, False, "..."),
+                    ("run_python", {"code": "fees = json.load(open('fees.json'))\nprint(filter_rules(fees, kind='S'))"}, False, "[1, 2]"),
+                    ("submit_answer", {"answer": "1, 2", "summary": "s"}, False, "ok")),
+        "2": events(("run_python", {"code": "def matches(r):\n    return True\nrules = json.load(open('fees.json'))"}, False, ""),
+                    ("submit_answer", {"answer": "1, 2, 3", "summary": "s"}, True, REFUSED),
+                    ("submit_answer", {"answer": "3", "summary": "s"}, False, "ok")),
+    })
+    b = write_run(tmp_path, "b", {
+        "1": events(("submit_answer", {"answer": "9", "summary": "s"}, False, "ok")),
+        "2": events(("submit_answer", {"answer": "1, 2, 3", "summary": "s"}, False, "ok")),
+    })
+    sa = write_scores(tmp_path / "sa.jsonl", {"1": ("1, 2", True), "2": ("3", False)})
+    sb = write_scores(tmp_path / "sb.jsonl", {"1": ("9", False), "2": ("1, 2, 3", True)})
+    text = traj.report([a, b], [sa, sb])
+
+    assert "| 2 | 1, 2, 3 | right | 3 | wrong | yes |" in text  # right in run b, so known right
+    assert "Right answers refused and then changed to wrong ones: 1." in text
+    assert "used the tested helpers: 1" in text  # question 1 called filter_rules
+    assert "wrote their own matcher instead: 1" in text  # question 2's own matches() isn't the helper
+    assert "fixed (wrong → right): 1; broke (right → wrong): 1" in text
+    assert "1 × the answer is N characters, longer than any answer of this shape." in text
+
+
+def test_without_scores_refusals_are_listed_but_not_judged(tmp_path):
+    run = write_run(tmp_path, "r", {"7": events(
+        ("submit_answer", {"answer": "[E]", "summary": "s"}, True,
+         "Error: Answer not accepted: expected one capital letter, e.g. B; got '[E]'. Expected: one capital letter."),
+        ("submit_answer", {"answer": "E", "summary": "s"}, False, "ok"))})
+    text = traj.report([run], [])
+    assert "| 7 | [E] | ? | E | ? | no |" in text
+    assert "1 × expected one capital letter, e.g. B; got …." in text
+    assert "No scores given" in text
