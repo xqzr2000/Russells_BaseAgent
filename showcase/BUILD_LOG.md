@@ -2,6 +2,24 @@
 
 Newest first. Task entries link their folder; PR numbers link the code.
 
+## 2026-12-12 · v3: one more skill, and what the logs showed
+
+- `Jack-v2` scored **341/450 = 75.8%** (Dec 11): +24.7 points over v1 (95% interval 20.1 to
+  29.2), 124 questions fixed against 13 broken.
+- `Jack-v3` added one skill, `metric-definitions` (compute a rate the way the documentation
+  defines it: fraud is fraudulent volume over total volume). Fraud-rate questions went from
+  14 to 18 of 22, but the total, **347/450 = 77.1%**, is +1.3 points (−1.3 to +3.9): noise.
+- Reading all 1,351 trajectories from the three runs (not just answers and summaries) found
+  why: `submit_answer` refused right 414-ID lists for being over 2,000 characters, and the
+  agent then changed its method to make the list shorter; and it wrote a new rule matcher
+  for every question, sometimes dropping a wildcard in one field. The skill had the method;
+  the harness made it unreliable.
+- Fixes for v4 ([#49](https://github.com/xqzr2000/Russells_BaseAgent/pull/49)): no length cap on
+  lists and refusals that say "keep the value, fix only the writing"; tested rule-table
+  helpers (`filter_rules`, `match_pairs`) in the agent's Python session; `make dabstep-traj`, a
+  trajectory report for every round. On 40 questions v3 got right, v4 kept all 40, and 30 of
+  32 rule questions used the helpers. The full v4 run is next.
+
 ## 2026-12-10 · v1 baseline: 51.1%, and the first fixes
 
 - `Jack-v1` scored **230/450 = 51.1%** (easy 86.1%, hard 44.4%) for $1.60. The wrong
