@@ -23,12 +23,19 @@ from dataclasses import dataclass
 
 NOT_APPLICABLE = "Not Applicable"
 MAX_SINGLE_CHARS = 80  # a name, a code, a number
-MAX_ANSWER_CHARS = 2000  # lists of many items
+MAX_ANSWER_CHARS = 2000  # any answer that isn't a list
+# A list can be long and right: "which rules apply" can be 400+ IDs (about 2,000 characters).
+# v1-v3: the 2,000 cap refused right 414-ID answers, and the agent "fixed" them by changing its
+# method until the list was short enough (1465, 1472, 1493). This cap only catches runaway text.
+MAX_LIST_CHARS = 20_000
 
 NUMBER = re.compile(r"^-?\d+(?:\.\d+)?$")
 PERCENT_NUMBER = re.compile(r"^-?\d+(?:\.\d+)?%?$")
 COUNTRY_CODE = re.compile(r"^[A-Z]{2}$")
 LETTER = re.compile(r"^[A-Z]$")
+# One letter written as a one-item list: questions say "provide the response in a list even if
+# there is only one value" while their guidelines say "just one letter"; the scorer accepts both.
+LETTER_IN_LIST = re.compile(r"""^\[\s*['"]?[A-Z]['"]?\s*\]$""")
 OPTION = re.compile(r"^[A-Z]\. \S.*$")
 NAME_FEE = re.compile(r"^([^:\s][^:]*?):\s?(-?\d+(?:\.\d+)?)$")
 GROUP_ITEM = re.compile(r"^([^:]+?):\s?(-?\d+(?:\.\d+)?)$")
@@ -113,8 +120,10 @@ def check_format(answer: str, rule: Rule | None) -> list[str]:
     problems: list[str] = []
     if "\n" in answer:
         problems.append("the answer must be on one line")
-    if len(answer) > MAX_ANSWER_CHARS:
-        problems.append(f"the answer is {len(answer)} characters; give just the value")
+    limit = MAX_LIST_CHARS if rule is not None and rule.kind == "list" else MAX_ANSWER_CHARS
+    if len(answer) > limit:
+        problems.append(f"the answer is {len(answer):,} characters, longer than any answer of this "
+                        f"shape; give just the value, without explanation")
     if rule is None:
         return problems
 
@@ -171,7 +180,7 @@ def check_format(answer: str, rule: Rule | None) -> list[str]:
             if amounts != sorted(amounts):
                 problems.append("the items must be sorted by amount, smallest first")
     elif kind == "letter":
-        if not LETTER.match(answer):
+        if not (LETTER.match(answer) or LETTER_IN_LIST.match(answer)):
             problems.append(f"expected one capital letter, e.g. B; got {answer!r}")
     elif kind == "option":
         if not OPTION.match(answer):

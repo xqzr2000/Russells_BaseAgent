@@ -18,6 +18,7 @@ make dabstep-data                              # tasks + context files into data
 make eval-dabstep ANSWERS=path/answers.jsonl   # score on the 10 dev questions
 make dabstep-check ANSWERS=path/answers.jsonl  # would the leaderboard accept this file?
 make dabstep-scores ORG=Russell AGENT=Jack-v1  # after submitting: that submission's per-question results
+make dabstep-traj RUNS="runs/dabstep/<a> runs/dabstep/<b>" SCORES="..."  # what the analyst did, step by step
 ```
 
 ## Running the analyst over the benchmark
@@ -60,6 +61,29 @@ make dabstep-regress SCORES=runs/dabstep/scores/data/task_scores/v1__xqzr2000-Ja
 It prints every changed answer and the share kept. A changed answer is a regression (or,
 rarely, a rounding difference). It can't tell whether a wrong answer became right: only
 the leaderboard can.
+
+## Trajectory report
+
+A run's summaries are the agent's own account; its logs are what it did. Read them every
+round, after the scores arrive:
+
+```bash
+D=runs/dabstep/scores/data/task_scores
+make dabstep-traj RUNS="runs/dabstep/<previous run> runs/dabstep/<new run>" \
+  SCORES="$D/v1__xqzr2000-Jack-v3__12-12-2026.jsonl $D/v1__xqzr2000-Jack-v4__<date>.jsonl"
+```
+
+It writes `trajectories.md` into the newer run's folder (and prints it):
+
+- steps, tool calls and skills loaded per run;
+- every `submit_answer` refusal, with the refused answer, the final answer and which was right.
+  **A right answer refused and then changed is a harness bug.** That is how the v3 review found
+  the length check that turned right 400-ID lists into wrong ones;
+- on rule-table questions, how many used the tested helpers and how many wrote their own matcher;
+- the questions that flipped between the two runs, side by side: where to read logs first.
+
+"Right" comes only from our own score files. Scores are optional; without them the refusals
+are listed but not judged.
 
 An answers file is the leaderboard's format, one JSON line per question:
 `{"task_id": "5", "agent_answer": "NL", "reasoning_trace": "..."}` (`reasoning_trace` is
