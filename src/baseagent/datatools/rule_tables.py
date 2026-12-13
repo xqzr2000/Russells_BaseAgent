@@ -27,7 +27,18 @@ Functions (all also work on pandas DataFrames of rules):
   checked.
 * ``match_pairs(records, rules, fields)``: every (record, rule) pair that matches, for
   questions over many records (totals, "what if"). Records with identical values in the
-  matched fields are matched once, so thousands of records stay fast.
+  matched fields are matched once, so thousands of records stay fast. ``rule_id="ID"`` names
+  the rule column ``ID``; ``rule_cols`` and ``record_cols`` carry rule fields and record
+  columns into the result (DABStep v4/v4r: 14 questions read rule IDs as list positions and
+  took every amount from the next rule).
+* ``add_monthly_metrics(records, by, amount, flag, rate_by)``: each record's calendar-month
+  volume and flagged rate for its group, the rate **in percent**, ready for ``match_pairs``.
+
+Percent conditions (``7.7%-8.3%``, ``<7.2%``) take percentages: 8.08 for 8.08%. A value
+between 0 and 1 against one of them raises ``ValueError``, because it is almost always a
+fraction (0.0808) that would otherwise match the wrong rules without any error (DABStep v4:
+1689 and 1789 compared 0.0808 with ``<7.2%``, true). A level that really is under 1% can be
+passed as text with its sign: ``"0.5%"``.
 """
 
 from __future__ import annotations
@@ -37,7 +48,7 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-__all__ = ["filter_rules", "in_range", "is_any", "match_pairs", "matches"]
+__all__ = ["add_monthly_metrics", "filter_rules", "in_range", "is_any", "match_pairs", "matches"]
 
 _SUFFIX = {"k": 1e3, "m": 1e6, "b": 1e9}
 _RANGE = re.compile(r"(-?[\d.]+\s*[kmb%]?)\s*-\s*(-?[\d.]+\s*[kmb%]?)")
@@ -84,11 +95,28 @@ def _number(text: Any) -> float | None:
         return None
 
 
+def _check_percent(value: Any, condition: str) -> None:
+    """Refuse a fraction (0 < |value| <= 1) compared with a percent condition: it would be read
+    as 0.08%, not 8%, and match the wrong rules silently. Text with a % sign is taken as given."""
+    if "%" not in condition or (isinstance(value, str) and "%" in value):
+        return
+    val = _number(value)
+    if val is not None and 0 < abs(val) <= 1:
+        raise ValueError(
+            f"{value!r} against the percent condition {condition!r}: percent conditions take "
+            f"percentages (8.08 for 8.08%), and {value!r} looks like a fraction. Multiply it by "
+            f"100 (add_monthly_metrics returns percentages), or, if the level really is under "
+            f"1%, pass it as text with its sign, e.g. '{val:g}%'.")
+
+
 def in_range(value: Any, condition: str) -> bool:
     """A value against a comparison or range string: '<3', '>=5', '>5m', '3-5', '100k-1m',
-    '7.7%-8.3%'. Percent ranges compare the value as a percentage (8.0 for 8%, not 0.08).
-    Text that isn't a number or range ('immediate', 'manual') must equal the value."""
+    '7.7%-8.3%'. Percent conditions compare the value as a percentage (8.0 for 8%); a value
+    between 0 and 1 raises ValueError (it is almost always a fraction; pass '0.5%' as text if
+    it really is under 1%). Text that isn't a number or range ('immediate', 'manual') must
+    equal the value."""
     cond = str(condition).strip().lower()
+    _check_percent(value, cond)
     val = _number(value)
     for op in ("<=", ">=", "<", ">"):
         if cond.startswith(op):
@@ -163,10 +191,18 @@ def filter_rules(rules: Any, **values: Any) -> Any:
 
 
 def match_pairs(records: Any, rules: Any, fields: Iterable[str] | Mapping[str, str],
-                rule_id: str | None = None) -> Any:
-    """Every (record, rule) pair where the rule accepts the record, as a DataFrame with
-    columns ``record`` (the records' index label) and ``rule`` (the rule's position in
-    ``rules``, or its ``rule_id`` field when given).
+                rule_id: str | None = None, rule_cols: Iterable[str] = (),
+                record_cols: Iterable[str] = ()) -> Any:
+    """Every (record, rule) pair where the rule accepts the record, as a DataFrame with:
+
+    * ``record``: the record's index label;
+    * the rule: with ``rule_id="ID"`` a column named ``ID`` holding each rule's ID value;
+      without ``rule_id`` a column ``rule_position``, the rule's position in ``rules``.
+      An ID is not a position: never index the rules list with it (``rules[ID]`` is a
+      different rule). Ask for the rule's fields with ``rule_cols`` instead;
+    * ``rule_cols``: these fields of the matched rule, one column each (e.g. the amounts a
+      rule charges), so nothing has to be looked up afterwards;
+    * ``record_cols``: these columns of the record (e.g. its amount).
 
     records: a DataFrame with one column per record key in ``fields``.
     rules: a list of rule dicts or a DataFrame.
@@ -174,15 +210,18 @@ def match_pairs(records: Any, rules: Any, fields: Iterable[str] | Mapping[str, s
 
     Print how many rules each record matched (0 / 1 / 2+) before using the pairs:
 
-        pairs = match_pairs(tx, fees, {"card_scheme": "card_scheme", "aci": "aci", ...}, rule_id="ID")
+        pairs = match_pairs(tx, fees, fields, rule_id="ID", rule_cols=["fixed_amount", "rate"],
+                            record_cols=["eur_amount"])
         print(pairs.groupby("record").size().reindex(tx.index, fill_value=0).value_counts())
+        pairs["fee"] = pairs.fixed_amount + pairs.rate * pairs.eur_amount / 10000
     """
     import pandas as pd
 
     rule_list = _rules_list(rules)
     field_map = _field_map(fields)
     keys = list(field_map.values())
-    missing = [k for k in keys if k not in records.columns]
+    rule_cols, record_cols = list(rule_cols), list(record_cols)
+    missing = [k for k in [*keys, *record_cols] if k not in records.columns]
     if missing:
         raise KeyError(f"records have no column(s) {missing}; add them (e.g. monthly values) first")
 
@@ -194,8 +233,86 @@ def match_pairs(records: Any, rules: Any, fields: Iterable[str] | Mapping[str, s
     for sig in pd.unique(signature):
         record = dict(zip(keys, sig))
         matched_by_signature[sig] = [
-            (rule.get(rule_id) if rule_id else position)
-            for position, rule in enumerate(rule_list) if matches(record, rule, field_map)
+            position for position, rule in enumerate(rule_list) if matches(record, rule, field_map)
         ]
-    rows = [(label, r) for label, sig in signature.items() for r in matched_by_signature[sig]]
-    return pd.DataFrame(rows, columns=["record", "rule"])
+    rows = [(label, pos) for label, sig in signature.items() for pos in matched_by_signature[sig]]
+    labels = [label for label, _ in rows]
+    positions = [pos for _, pos in rows]
+    out = pd.DataFrame({"record": pd.Series(labels, dtype=records.index.dtype if rows else object)})
+    if rule_id:
+        out[rule_id] = [rule_list[pos].get(rule_id) for pos in positions]
+    else:
+        out["rule_position"] = positions
+    for col in rule_cols:
+        if col != rule_id:
+            out[col] = [rule_list[pos].get(col) for pos in positions]
+    for col in record_cols:
+        out[col] = records[col].loc[labels].to_numpy() if rows else []
+    return out
+
+
+def add_monthly_metrics(records: Any, by: str | list[str], amount: str, flag: str, rate_by: str, *,
+                        month: str | None = None, date: str | None = None,
+                        year: str = "year", day_of_year: str = "day_of_year",
+                        volume_col: str = "monthly_volume",
+                        rate_col: str = "monthly_fraud_level") -> Any:
+    """A copy of ``records`` with each record's calendar-month figures for its group added:
+
+    * ``volume_col``: the group's total ``amount`` in that month;
+    * ``rate_col``: the group's flagged share in that month, **in percent** (8.08 for 8.08%),
+      the unit percent conditions in rule tables use. ``rate_by="value"``: flagged amount /
+      amount; ``rate_by="count"``: flagged records / records. Which one is a definition: take
+      it from the data's documentation (e.g. "ratio of fraudulent volume to total volume" is
+      ``"value"``).
+
+    Call it on the **full** table, before filtering to the day, merchant or rows the question
+    asks about: a month's figures come from all of that month's records, not from the rows
+    you keep.
+
+    by: the group column(s), e.g. ``"merchant"``. amount: the value column. flag: a boolean
+    column (e.g. a fraud flag). The month comes from ``month`` (a column of month numbers;
+    default: a ``month`` column if the table has one), else ``date`` (a date column), else
+    ``year`` + ``day_of_year`` (1 = 1 January). With a ``year`` column the groups are
+    per year and month.
+
+        tx = add_monthly_metrics(payments, "merchant", "eur_amount", "has_fraudulent_dispute",
+                                 rate_by="value")
+        day = tx[(tx.merchant == "M") & (tx.day_of_year == 100)]
+        pairs = match_pairs(day, fees, fields, rule_id="ID")
+    """
+    import pandas as pd
+
+    if rate_by not in ("value", "count"):
+        raise ValueError('rate_by must be "value" (flagged amount / amount) or "count" '
+                         '(flagged records / records): take it from the documentation')
+    out = records.copy()
+    if month is None and date is None and "month" in out.columns:
+        month = "month"
+    if month is not None:
+        month_col = month
+    elif date is not None:
+        out["month"] = pd.to_datetime(out[date]).dt.month
+        month_col = "month"
+    else:
+        missing = [c for c in (year, day_of_year) if c not in out.columns]
+        if missing:
+            raise KeyError(f"records have no column(s) {missing}: pass month= (month numbers) "
+                           f"or date= (a date column)")
+        start = pd.to_datetime(out[year].astype(int).astype(str) + "-01-01")
+        out["month"] = (start + pd.to_timedelta(out[day_of_year].astype(int) - 1, unit="D")).dt.month
+        month_col = "month"
+
+    keys = [by] if isinstance(by, str) else list(by)
+    if year in out.columns and year not in keys:
+        keys.append(year)
+    keys.append(month_col)
+    groups = [out[k] for k in keys]
+    flagged = out[flag].fillna(False).astype(bool)
+    volume = out[amount].groupby(groups).transform("sum")
+    if rate_by == "value":
+        share = out[amount].where(flagged, 0.0).groupby(groups).transform("sum") / volume
+    else:
+        share = flagged.astype(float).groupby(groups).transform("mean")
+    out[volume_col] = volume
+    out[rate_col] = (share * 100).fillna(0.0)
+    return out

@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 
 from baseagent.datatools.rule_tables import (
+    add_monthly_metrics,
     filter_rules,
     in_range,
     is_any,
@@ -84,10 +85,10 @@ def test_match_pairs_over_records_with_repeated_values():
                             "flag": [True, False, True, False], "band": [2, 2e5, 2, 5]},
                            index=["a", "b", "c", "d"])
     pairs = match_pairs(records, RULES, ["kind", "code", "flag", "band"], rule_id="ID")
-    got = pairs.groupby("record")["rule"].apply(list).to_dict()
+    got = pairs.groupby("record")["ID"].apply(list).to_dict()
     assert got == {"a": [1, 2, 4], "b": [3, 4], "c": [1, 2, 4], "d": [4]}
     # rule positions when no id field is given
-    assert match_pairs(records.loc[["d"]], RULES, ["kind", "code", "flag", "band"])["rule"].tolist() == [3]
+    assert match_pairs(records.loc[["d"]], RULES, ["kind", "code", "flag", "band"])["rule_position"].tolist() == [3]
 
 
 def test_match_pairs_says_which_record_columns_are_missing():
@@ -100,4 +101,112 @@ def test_rules_from_a_dataframe_with_nan_for_none():
     assert frame.loc[0, "flag"] is None or math.isnan(frame.loc[0, "flag"])
     frame["band"] = frame["band"].astype(object).where(frame["band"].notna(), float("nan"))
     records = pd.DataFrame({"kind": ["S"], "code": [10], "flag": [True], "band": [2]})
-    assert match_pairs(records, frame, ["kind", "code", "flag", "band"], rule_id="ID")["rule"].tolist() == [1, 2, 4]
+    assert match_pairs(records, frame, ["kind", "code", "flag", "band"], rule_id="ID")["ID"].tolist() == [1, 2, 4]
+
+
+# --- percent conditions and monthly metrics (DABStep v4: 1689, 1789) ------------------------
+# v4 passed the monthly fraud level as a fraction (0.0808) and the helpers compared it with
+# "<7.2%" as 0.0808 < 7.2: true, the wrong rules, no error.
+
+@pytest.mark.parametrize("value", [0.0808, 0.5, 1, np.float64(0.0772), "0.08"])
+def test_a_fraction_against_a_percent_condition_raises(value):
+    with pytest.raises(ValueError, match="looks like a fraction"):
+        in_range(value, "<7.2%")
+
+
+@pytest.mark.parametrize("value, condition, expected", [
+    (8.08, "7.7%-8.3%", True), (8.08, "<7.2%", False), (0, "<7.2%", True), (0.0, ">8.3%", False),
+    ("0.5%", "<7.2%", True), ("8.08%", "7.7%-8.3%", True), (0.08, "<3", True),  # no % sign: no check
+])
+def test_percentages_zero_and_signed_text_pass(value, condition, expected):
+    assert in_range(value, condition) is expected
+
+
+def test_match_pairs_refuses_a_fraction_instead_of_matching_the_wrong_rules():
+    rules = [{"ID": 1, "level": "<7.2%"}, {"ID": 2, "level": "7.7%-8.3%"}]
+    with pytest.raises(ValueError, match="looks like a fraction"):
+        match_pairs(pd.DataFrame({"level": [0.0808]}), rules, ["level"], rule_id="ID")
+    assert match_pairs(pd.DataFrame({"level": [8.08]}), rules, ["level"], rule_id="ID").ID.tolist() == [2]
+
+
+def _orders():
+    # shop A: January 300 of 1000 flagged by value (30%), 1 of 3 by count; February nothing flagged
+    # shop B: January 50 of 100 (50%); day 32 is 1 February
+    return pd.DataFrame({
+        "shop": ["A", "A", "A", "A", "B", "B"],
+        "year": [2023] * 6,
+        "day_of_year": [1, 15, 31, 32, 10, 20],
+        "amount": [300.0, 200.0, 500.0, 40.0, 50.0, 50.0],
+        "flagged": [True, False, False, False, True, False],
+    })
+
+
+def test_add_monthly_metrics_by_value_in_percent():
+    out = add_monthly_metrics(_orders(), "shop", "amount", "flagged", rate_by="value")
+    assert out.month.tolist() == [1, 1, 1, 2, 1, 1]
+    assert out.monthly_volume.tolist() == [1000.0, 1000.0, 1000.0, 40.0, 100.0, 100.0]
+    assert out.monthly_fraud_level.tolist() == pytest.approx([30, 30, 30, 0, 50, 50])
+
+
+def test_add_monthly_metrics_by_count_and_custom_names():
+    out = add_monthly_metrics(_orders(), "shop", "amount", "flagged", rate_by="count",
+                              volume_col="vol", rate_col="rate")
+    assert out.rate.tolist() == pytest.approx([100 / 3] * 3 + [0, 50, 50])
+    assert "vol" in out and "monthly_fraud_level" not in out
+
+
+def test_add_monthly_metrics_uses_the_whole_month_not_the_rows_kept_later():
+    out = add_monthly_metrics(_orders(), "shop", "amount", "flagged", rate_by="value")
+    day = out[(out.shop == "A") & (out.day_of_year == 15)]  # filter after, as the docstring says
+    assert day.monthly_volume.iloc[0] == 1000.0 and day.monthly_fraud_level.iloc[0] == pytest.approx(30)
+
+
+def test_add_monthly_metrics_month_from_a_month_or_date_column():
+    orders = _orders()
+    orders["when"] = pd.to_datetime("2023-01-01") + pd.to_timedelta(orders.day_of_year - 1, unit="D")
+    by_date = add_monthly_metrics(orders.drop(columns=["year", "day_of_year"]), "shop", "amount",
+                                  "flagged", rate_by="value", date="when")
+    assert by_date.monthly_fraud_level.tolist() == pytest.approx([30, 30, 30, 0, 50, 50])
+    orders["month"] = by_date["month"]
+    assert add_monthly_metrics(orders, "shop", "amount", "flagged", rate_by="value").month.tolist() == [1, 1, 1, 2, 1, 1]
+
+
+def test_add_monthly_metrics_asks_for_the_rate_definition():
+    with pytest.raises(ValueError, match="documentation"):
+        add_monthly_metrics(_orders(), "shop", "amount", "flagged", rate_by="ratio")
+    with pytest.raises(KeyError, match="month="):
+        add_monthly_metrics(_orders().drop(columns=["day_of_year"]), "shop", "amount", "flagged", rate_by="value")
+
+
+# --- reading match_pairs output (DABStep v4/v4r: 1731, 1851, 1757 and 11 more) ---------------
+# With rule_id="ID" the old "rule" column held IDs; agents then wrote rules[int(i)], a position,
+# and took every amount from the next rule.
+
+PRICED = [
+    {"ID": 1, "kind": ["S"], "fixed": 0.10, "rate": 10},
+    {"ID": 2, "kind": [], "fixed": 0.20, "rate": 20},
+    {"ID": 3, "kind": ["R"], "fixed": 0.30, "rate": 30},
+]
+
+
+def test_match_pairs_names_the_rule_column_after_rule_id():
+    records = pd.DataFrame({"kind": ["S", "R"], "amount": [100.0, 200.0]}, index=["a", "b"])
+    pairs = match_pairs(records, PRICED, ["kind"], rule_id="ID")
+    assert list(pairs.columns) == ["record", "ID"] and pairs.ID.tolist() == [1, 2, 2, 3]
+    assert list(match_pairs(records, PRICED, ["kind"]).columns) == ["record", "rule_position"]
+
+
+def test_match_pairs_carries_rule_and_record_columns():
+    records = pd.DataFrame({"kind": ["S", "R"], "amount": [100.0, 200.0]}, index=["a", "b"])
+    pairs = match_pairs(records, PRICED, ["kind"], rule_id="ID", rule_cols=["fixed", "rate"],
+                        record_cols=["amount"])
+    assert pairs.fixed.tolist() == [0.10, 0.20, 0.20, 0.30] and pairs.amount.tolist() == [100.0, 100.0, 200.0, 200.0]
+    fee = (pairs.fixed + pairs.rate * pairs.amount / 10000).sum()
+    assert fee == pytest.approx(0.10 + 0.1 + 0.20 + 0.2 + 0.20 + 0.4 + 0.30 + 0.6)
+    # the same from a DataFrame of rules, and with no matches at all
+    assert match_pairs(records, pd.DataFrame(PRICED), ["kind"], rule_id="ID", rule_cols=["rate"]).rate.tolist() == [10, 20, 20, 30]
+    none = match_pairs(pd.DataFrame({"kind": ["S"], "amount": [1.0]}), [PRICED[2]], ["kind"], rule_id="ID",
+                       rule_cols=["rate"], record_cols=["amount"])
+    assert none.empty and list(none.columns) == ["record", "ID", "rate", "amount"]
+    with pytest.raises(KeyError, match="no column"):
+        match_pairs(records, PRICED, ["kind"], record_cols=["missing"])

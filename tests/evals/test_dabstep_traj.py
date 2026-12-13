@@ -77,3 +77,21 @@ def test_without_scores_refusals_are_listed_but_not_judged(tmp_path):
     assert "| 7 | [E] | ? | E | ? | no |" in text
     assert "1 × expected one capital letter, e.g. B; got …." in text
     assert "No scores given" in text
+
+
+def test_a_plain_comparison_filter_on_a_rule_table_is_counted(tmp_path):
+    # v4 1278: rules[rules.flag == True] drops the rules whose flag is empty; no matcher function,
+    # so the report used to call it "no matcher"
+    run = write_run(tmp_path, "a", {
+        "1": events(("run_python", {"code": "rules = pd.DataFrame(json.load(open('fees.json')))\n"
+                                            "sel = rules[(rules.scheme == 'X') & (rules.flag == True)]"}, False, "95"),
+                    ("submit_answer", {"answer": "0.35", "summary": "s"}, False, "ok")),
+        "2": events(("run_python", {"code": "fees = json.load(open('fees.json'))\n"
+                                            "sel = filter_rules(fees, scheme='X', flag=True)"}, False, "109"),
+                    ("submit_answer", {"answer": "0.36", "summary": "s"}, False, "ok")),
+        "3": events(("run_python", {"code": "df = pd.read_csv('payments.csv')\nprint(df[df.year == 2023].shape)"}, False, "1"),
+                    ("submit_answer", {"answer": "1", "summary": "s"}, False, "ok")),
+    })
+    text = traj.report([run], [])
+    assert "no helper, plain comparison filter on the rule table (may drop wildcards): 1" in text
+    assert "used the tested helpers: 1" in text

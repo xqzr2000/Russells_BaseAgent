@@ -143,3 +143,27 @@ def test_select_by_ids_and_limit():
     assert [t.task_id for t in run.select(tasks, None, 2)] == ["1", "2"]
     with pytest.raises(ValueError, match="not in the split: 9"):
         run.select(tasks, ["9"], None)
+
+
+def test_changed_since_names_what_differs():
+    started = {"name": "v5", "commit": "abc1234", "skills_commit": "9ba702e"}
+    assert run.changed_since(started, "abc1234", "9ba702e") == []
+    assert run.changed_since(started, "def5678", "9ba702e") == ["commit abc1234 -> def5678"]
+    assert run.changed_since(started, "abc1234-dirty", "1111111") == [
+        "commit abc1234 -> abc1234-dirty", "skills 9ba702e -> 1111111"]
+    # runs from before the skills commit was recorded, and checkouts without git, are not blocked
+    assert run.changed_since({"commit": "abc1234"}, "abc1234", "9ba702e") == []
+    assert run.changed_since({"commit": "unknown"}, "abc1234", None) == []
+
+
+def test_continuing_a_run_on_other_code_is_refused(tmp_path, monkeypatch, capsys):
+    run_dir = tmp_path / "v5-dev"
+    run_dir.mkdir()
+    meta = {"name": "v5-dev", "split": "dev", "tag": "v5", "model": "gpt-6-luna", "tasks": None,
+            "limit": None, "commit": "abc1234", "skills_commit": "9ba702e"}
+    (run_dir / "run.json").write_text(json.dumps(meta))
+    monkeypatch.setattr(run, "git_commit", lambda: "def5678")
+    monkeypatch.setattr(run, "skills_commit", lambda: "9ba702e")
+    assert run.main(["--run", str(run_dir)]) == 2
+    assert "the code changed since it started (commit abc1234 -> def5678)" in capsys.readouterr().out
+    assert "continued_on" not in json.loads((run_dir / "run.json").read_text())
