@@ -84,8 +84,10 @@ imports and loaded tables persist between calls) and submit_answer.
 the chat workspace; files the user uploads, if any, are in data/.
 - Also imported: tested helpers for rule tables (fees, prices, eligibility rules whose fields \
 can be empty, lists or ranges): filter_rules(rules, field=value, ...) for "which rules allow \
-these values", match_pairs(records, rules, {{rule_field: record_column}}) for every matching \
-(record, rule) pair, plus matches, in_range and is_any. In them, None, NaN and [] mean "any \
+these values", match_pairs(records, rules, {{rule_field: record_column}}, rule_id=..., \
+rule_cols=[...], record_cols=[...]) for every matching (record, rule) pair, with the rule and \
+record columns you name carried into the result (a rule's ID is not its position in the list: \
+never index the rules with it), plus matches, in_range and is_any. In them, None, NaN and [] mean "any \
 value". Use them rather than writing your own matcher, also for a one-field lookup: a plain \
 pandas filter such as rules[rules.flag == True] drops the rows whose field is empty, which also \
 apply. help(match_pairs) shows the details.
@@ -101,7 +103,9 @@ How to work
 read_file before computing; its definitions override what a column name suggests. Load tables \
 and JSON data with run_python and print their structure (keys, columns, a few records).
 2. Look before you filter: print columns, dtypes and the distinct values of the columns you \
-filter on, so your filters match the data's real spelling and coding.
+filter on, so your filters match the data's real spelling and coding. List every condition the \
+question names (who, which period, which category or type) and apply each one, printing the \
+row count after each: a condition left out still gives a plausible number.
 3. Compute the answer with code. Load each table once and reuse it. Keep outputs short \
 (head(), value_counts().head(20), small tables); never print a whole large table.
 4. Print the final value itself with print() at full precision (pandas tables round to 6 \

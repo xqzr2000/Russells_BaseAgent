@@ -46,6 +46,9 @@ CALL = re.compile(r"\b(\w+)\s*\(")
 DEFINED = re.compile(r"\bdef\s+(\w+)\s*\(")
 OWN_MATCHER = re.compile(r"def\s+\w*(match|wild|allow|contain|accept|applies|applicable|cond|ok)\w*\s*\(", re.IGNORECASE)
 RULE_TABLE_HINT = re.compile(r"fees\.json|rule", re.IGNORECASE)  # code that loads or talks about a rule table
+# A rule table filtered with plain comparisons (rules[rules.flag == True], .eq(), .isin()): rows whose
+# field is empty (a wildcard) are dropped. v4: 1278 and 1296 averaged 95 rules where 109 applied.
+PLAIN_FILTER = re.compile(r"\b\w*(?:fee|rule)\w*(?:\.loc)?\[[^\n]*?(?:==|\.eq\(|\.isin\()", re.IGNORECASE)
 
 
 @dataclass
@@ -81,6 +84,12 @@ class Trajectory:
     @property
     def own_matcher(self) -> bool:
         return any(OWN_MATCHER.search(c) for c in self.code)
+
+    @property
+    def plain_filter(self) -> bool:
+        """Filtered a rule table with plain comparisons and never called a helper: empty
+        (wildcard) fields may have been dropped. A hint to read the log, not a verdict."""
+        return not self.used_helpers and any(PLAIN_FILTER.search(c) for c in self.code)
 
 
 def load_trajectory(path: Path) -> Trajectory:
@@ -190,7 +199,9 @@ def run_section(name: str, trajs: dict[str, Trajectory], right: dict[str, str]) 
     lines += ["### Rule-table helpers", "",
               f"- questions that work with a rule table: {len(rule_qs)}",
               f"- used the tested helpers: {helpers}",
-              f"- wrote their own matcher instead: {own}", ""]
+              f"- wrote their own matcher instead: {own}",
+              ("- no helper, plain comparison filter on the rule table (may drop wildcards): "
+               f"{sum(t.plain_filter and not t.own_matcher for t in rule_qs)}"), ""]
     return lines
 
 
@@ -212,7 +223,8 @@ def flips_section(name_a: str, a: dict[str, Trajectory], sa: dict[str, dict],
             if t.refusals:
                 bits.append(f"refused {len(t.refusals)}×")
             if t.rule_table:
-                bits.append("helpers" if t.used_helpers else ("own matcher" if t.own_matcher else "no matcher"))
+                bits.append("helpers" if t.used_helpers else ("own matcher" if t.own_matcher else
+                                                        "plain filter" if t.plain_filter else "no matcher"))
             return ", ".join(bits)
 
         return (f"| {tid} | {short(sa[tid].get('agent_answer'), 30)} | {cell(ta)} | "

@@ -155,6 +155,26 @@ def git_commit() -> str:
         return "unknown"
 
 
+def skills_commit() -> str | None:
+    """The commit of the knowledge/ submodule (the skills the analyst loads), if it is there."""
+    try:
+        return subprocess.run(["git", "-C", str(ROOT / "knowledge"), "rev-parse", "--short", "HEAD"],
+                              capture_output=True, text=True, check=True).stdout.strip() or None
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def changed_since(run: dict, commit: str, skills: str | None) -> list[str]:
+    """What differs between a run's recorded code and the code now. Continuing a run on other
+    code would mix two versions under one name and one set of metadata."""
+    changes = []
+    if run.get("commit") not in (None, "unknown") and commit != "unknown" and run["commit"] != commit:
+        changes.append(f"commit {run['commit']} -> {commit}")
+    if run.get("skills_commit") and skills and run["skills_commit"] != skills:
+        changes.append(f"skills {run['skills_commit']} -> {skills}")
+    return changes
+
+
 def read_results(run_dir: Path) -> list[dict]:
     path = run_dir / "results.jsonl"
     return dabstep.read_jsonl(path) if path.exists() else []
@@ -287,6 +307,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workers", type=int, default=WORKERS)
     parser.add_argument("--cap", type=float, default=CAP_USD, help="stop at this many dollars")
     parser.add_argument("--run", type=Path, help="continue the run in this folder")
+    parser.add_argument("--allow-changed", action="store_true",
+                        help="continue a run although the code or skills changed (recorded in run.json)")
     args = parser.parse_args(argv)
 
     from dotenv import load_dotenv
@@ -297,6 +319,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.run:
         run_dir = args.run if args.run.is_absolute() else ROOT / args.run
         run = json.loads((run_dir / "run.json").read_text())
+        changes = changed_since(run, git_commit(), skills_commit())
+        if changes and not args.allow_changed:
+            print(f"Not continuing {run['name']}: the code changed since it started ({'; '.join(changes)}).\n"
+                  "Its answers would mix two versions. Start a new run, check out the run's commit, "
+                  "or pass --allow-changed to continue anyway (the change is then recorded in run.json).")
+            return 2
+        if changes:
+            run.setdefault("continued_on", []).append(
+                {"at": datetime.now().isoformat(timespec="seconds"), "changes": changes})
+            (run_dir / "run.json").write_text(json.dumps(run, indent=2) + "\n")
     else:
         name = f"{args.tag}-{args.split}-{datetime.now():%Y%m%d-%H%M}"
         run_dir = RUNS / name
@@ -304,7 +336,8 @@ def main(argv: list[str] | None = None) -> int:
         lock = json.loads(dabstep.LOCK.read_text()) if dabstep.LOCK.exists() else {}
         run = {"name": name, "split": args.split, "tag": args.tag, "model": args.model,
                "tasks": args.tasks.split(",") if args.tasks else None, "limit": args.limit,
-               "commit": git_commit(), "data_revision": lock.get("revision"),
+               "commit": git_commit(), "skills_commit": skills_commit(),
+               "data_revision": lock.get("revision"),
                "started": datetime.now().isoformat(timespec="seconds"),
                "question_seconds": QUESTION_SECONDS}
         (run_dir / "run.json").write_text(json.dumps(run, indent=2) + "\n")

@@ -27,7 +27,10 @@ Functions (all also work on pandas DataFrames of rules):
   checked.
 * ``match_pairs(records, rules, fields)``: every (record, rule) pair that matches, for
   questions over many records (totals, "what if"). Records with identical values in the
-  matched fields are matched once, so thousands of records stay fast.
+  matched fields are matched once, so thousands of records stay fast. ``rule_id="ID"`` names
+  the rule column ``ID``; ``rule_cols`` and ``record_cols`` carry rule fields and record
+  columns into the result (DABStep v4/v4r: 14 questions read rule IDs as list positions and
+  took every amount from the next rule).
 * ``add_monthly_metrics(records, by, amount, flag, rate_by)``: each record's calendar-month
   volume and flagged rate for its group, the rate **in percent**, ready for ``match_pairs``.
 
@@ -188,10 +191,18 @@ def filter_rules(rules: Any, **values: Any) -> Any:
 
 
 def match_pairs(records: Any, rules: Any, fields: Iterable[str] | Mapping[str, str],
-                rule_id: str | None = None) -> Any:
-    """Every (record, rule) pair where the rule accepts the record, as a DataFrame with
-    columns ``record`` (the records' index label) and ``rule`` (the rule's position in
-    ``rules``, or its ``rule_id`` field when given).
+                rule_id: str | None = None, rule_cols: Iterable[str] = (),
+                record_cols: Iterable[str] = ()) -> Any:
+    """Every (record, rule) pair where the rule accepts the record, as a DataFrame with:
+
+    * ``record``: the record's index label;
+    * the rule: with ``rule_id="ID"`` a column named ``ID`` holding each rule's ID value;
+      without ``rule_id`` a column ``rule_position``, the rule's position in ``rules``.
+      An ID is not a position: never index the rules list with it (``rules[ID]`` is a
+      different rule). Ask for the rule's fields with ``rule_cols`` instead;
+    * ``rule_cols``: these fields of the matched rule, one column each (e.g. the amounts a
+      rule charges), so nothing has to be looked up afterwards;
+    * ``record_cols``: these columns of the record (e.g. its amount).
 
     records: a DataFrame with one column per record key in ``fields``.
     rules: a list of rule dicts or a DataFrame.
@@ -199,15 +210,18 @@ def match_pairs(records: Any, rules: Any, fields: Iterable[str] | Mapping[str, s
 
     Print how many rules each record matched (0 / 1 / 2+) before using the pairs:
 
-        pairs = match_pairs(tx, fees, {"card_scheme": "card_scheme", "aci": "aci", ...}, rule_id="ID")
+        pairs = match_pairs(tx, fees, fields, rule_id="ID", rule_cols=["fixed_amount", "rate"],
+                            record_cols=["eur_amount"])
         print(pairs.groupby("record").size().reindex(tx.index, fill_value=0).value_counts())
+        pairs["fee"] = pairs.fixed_amount + pairs.rate * pairs.eur_amount / 10000
     """
     import pandas as pd
 
     rule_list = _rules_list(rules)
     field_map = _field_map(fields)
     keys = list(field_map.values())
-    missing = [k for k in keys if k not in records.columns]
+    rule_cols, record_cols = list(rule_cols), list(record_cols)
+    missing = [k for k in [*keys, *record_cols] if k not in records.columns]
     if missing:
         raise KeyError(f"records have no column(s) {missing}; add them (e.g. monthly values) first")
 
@@ -219,11 +233,22 @@ def match_pairs(records: Any, rules: Any, fields: Iterable[str] | Mapping[str, s
     for sig in pd.unique(signature):
         record = dict(zip(keys, sig))
         matched_by_signature[sig] = [
-            (rule.get(rule_id) if rule_id else position)
-            for position, rule in enumerate(rule_list) if matches(record, rule, field_map)
+            position for position, rule in enumerate(rule_list) if matches(record, rule, field_map)
         ]
-    rows = [(label, r) for label, sig in signature.items() for r in matched_by_signature[sig]]
-    return pd.DataFrame(rows, columns=["record", "rule"])
+    rows = [(label, pos) for label, sig in signature.items() for pos in matched_by_signature[sig]]
+    labels = [label for label, _ in rows]
+    positions = [pos for _, pos in rows]
+    out = pd.DataFrame({"record": pd.Series(labels, dtype=records.index.dtype if rows else object)})
+    if rule_id:
+        out[rule_id] = [rule_list[pos].get(rule_id) for pos in positions]
+    else:
+        out["rule_position"] = positions
+    for col in rule_cols:
+        if col != rule_id:
+            out[col] = [rule_list[pos].get(col) for pos in positions]
+    for col in record_cols:
+        out[col] = records[col].loc[labels].to_numpy() if rows else []
+    return out
 
 
 def add_monthly_metrics(records: Any, by: str | list[str], amount: str, flag: str, rate_by: str, *,
