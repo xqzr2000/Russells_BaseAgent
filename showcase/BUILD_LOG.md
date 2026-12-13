@@ -15,7 +15,7 @@ Newest first. Task entries link their folder; PR numbers link the code.
 - The prediction written before the runs held on 18 of 24 rows. The percent guard never
   fired: with the new helper the agent had no fraction to pass.
 - The logs of the 16 remaining flips: one more silent input (a list where one value belongs;
-  the helpers now refuse it, [#PRNUM](https://github.com/xqzr2000/Russells_BaseAgent/pull/PRNUM)), and 15 readings of the question.
+  the helpers now refuse it, [#53](https://github.com/xqzr2000/Russells_BaseAgent/pull/53)), and 15 readings of the question.
 - What didn't move: the questions right in at least one of two runs are 365 for v4 and v5
   alike, and 83 questions were never right in any of the seven runs.
 - The showcase folder is complete: [`02-dabstep/`](02-dabstep/) with the walkthrough

@@ -36,7 +36,7 @@ already imported in the agent's Python session
 | `add_monthly_metrics`: a group's monthly volume and flagged rate, computed on the full table, the rate **in percent**; a fraction against a `%` condition raises an error | v4: a fraud level of 0.08 compared with `<7.2%` was true and matched the wrong rules; a year's figures were used as a month's | [#51](https://github.com/xqzr2000/Russells_BaseAgent/pull/51) |
 | `match_pairs` names its rule column after the rule's ID and carries rule fields and record columns into its output | v4: rule IDs used as list positions, so every amount came from the next rule (8 and 6 questions in the two runs) | [#51](https://github.com/xqzr2000/Russells_BaseAgent/pull/51) |
 | `match_pairs` refuses to make two output columns with one name | Found in review before v5: the record's value silently replaced the rule's | [#52](https://github.com/xqzr2000/Russells_BaseAgent/pull/52) |
-| The helpers refuse a list where a record has one value; the name-clash error names every column to copy | v5: `account_type` passed as `['H']` matched only the wildcard rules, 68 fee IDs for 86, with no error. Added after the v5 runs; in no scored result | [#PRNUM](https://github.com/xqzr2000/Russells_BaseAgent/pull/PRNUM) |
+| The helpers refuse a list where a record has one value; the name-clash error names every column to copy | v5: `account_type` passed as `['H']` matched only the wildcard rules, 68 fee IDs for 86, with no error. Added after the v5 runs; in no scored result | [#53](https://github.com/xqzr2000/Russells_BaseAgent/pull/53) |
 
 The percent guard never fired in v5: with the monthly helper, the agent no longer had a
 fraction to pass. The name-clash error fired in 13 questions; the agent recovered every time.
