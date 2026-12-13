@@ -1,6 +1,6 @@
 # Roadmap
 
-Updated 2026-12-09. The detailed plan lives in
+Updated 2026-12-13. The detailed plan lives in
 [Russell-Study-ML](https://github.com/xqzr2000/Russell-Study-ML#2-order-to-fall-2027);
 this is the BaseAgent part of it.
 
@@ -20,11 +20,17 @@ Settings. See the [build log](../showcase/BUILD_LOG.md) for progress.
 | --- | --- | --- |
 | Oct – Nov 2026 | BaseAgent core, Jack, chess coach, Colab T4 runs, knowledge skills | done |
 | Nov 30 – Dec 5 | Close the card-classifier task: last harness fixes, one confirming run | done |
-| Dec 9 – Mar 28 | **DABStep**, the flagship: a multi-step data-analysis benchmark over documents and tables | committed |
-| Mar 29 – May 2 | **Spider 2.0-Lite**, SQLite part: text-to-SQL with table retrieval | flex: shrinks first |
+| Dec 9 – Dec 13 | **DABStep**: a multi-step data-analysis benchmark over documents and tables. 51.1% → 79.3% (mean of two runs) over five versions ([showcase](../showcase/02-dabstep/)) | done |
+| next (was Mar 29 – May 2) | **Spider 2.0-Lite**, SQLite part: text-to-SQL with table retrieval. Also the first test of whether the DABStep harness and habits transfer to new data | next |
 | May 3 – Jun 30 | Deploy, monitor, A/B test two harness versions; Jack's recruiter abilities; public URL | committed |
 
 Russell has about 3 hours a week, so a few tasks done well beat many done fast.
+
+**Changed on 2026-12-13:** DABStep closed after five versions, much sooner than planned.
+The work was never the score: once the remaining wrong answers were readings of open
+questions, more rounds on the same 450 questions would have been tuning on the test set.
+Spider moves up. When DABStep's next version is released, the same harness runs on it
+unchanged, as a check on unseen questions.
 
 **Changed on 2026-12-09:** the Kaggle Playground competition is dropped. Its point was Jack
 starting from a competition's web page, and reading those pages needs a browser, which costs

@@ -9,8 +9,8 @@ Pick a task you're interested in and open its folder:
 | # | Task | What it shows | Status |
 | --- | --- | --- | --- |
 | 01 | [Card classifier](01-card-cnn/): a small CNN on a Kaggle image dataset, trained on a Colab T4 | Building the harness: dataset probe, smoke run before the GPU, skills, a grader | closed 2026-12-05 |
-| 02 | [DABStep benchmark](02-dabstep/) (walkthrough notebook in progress; v1 51.1% → v2 75.8%) | Multi-step analysis over documents and tables, run unattended, scored automatically | started 2026-12-09 (to Mar) |
-| 03 | Spider 2.0-Lite, SQLite part | Text-to-SQL with schema retrieval | planned (Apr) |
+| 02 | [DABStep benchmark](02-dabstep/): 450 data-analysis questions, 51.1% → 79.3% (mean of two runs) over five versions | Improving an agent in a way that can be measured: failure analysis, skills, tested tools, repeat runs, predictions written before each run | closed 2026-12-13 |
+| 03 | Spider 2.0-Lite, SQLite part | Text-to-SQL with schema retrieval | next |
 
 ## In each task folder
 
@@ -20,7 +20,8 @@ Pick a task you're interested in and open its folder:
 | `TASK.md` | The task as given: data, goal, metric, constraints, and why this task |
 | `HARNESS.md` | What we built so the agent could do it: tools, guards, prompts, skills (named, not quoted) and evals, each with the failure it answered and its PR |
 | `RESULTS.md` | Each run's scores with their uncertainty, what went wrong, what changed, and what's still open |
-| `deliverables/` | What Jack returned in the final run, unchanged: the executed notebook and its output files |
+| `deliverables/` | What Jack returned in the final run, unchanged: the executed notebook and its output files (task 01) |
+| `DABStep_Walkthrough.ipynb`, `traces/`, `figures/` | Task 02: a notebook that walks through the whole task with real questions, excerpts of the agent's logs, and the charts |
 
 [`BUILD_LOG.md`](BUILD_LOG.md) is the dated history of the whole project and links each
 task.

@@ -25,7 +25,7 @@ make dabstep-traj RUNS="runs/dabstep/<a> runs/dabstep/<b>" SCORES="..."  # what 
 
 ```bash
 make dabstep-run                          # the 10 dev questions, scored at the end
-make dabstep-run SPLIT=default TAG=v1     # all 450 (3 at a time; about 3-5 hours)
+make dabstep-run SPLIT=default TAG=v1     # all 450 (3 at a time; about 1-1.5 hours, about $1.40)
 make dabstep-run TASKS=5,2697             # chosen dev questions
 make dabstep-run RUN=runs/dabstep/<run>   # continue a stopped run
 ```
@@ -123,3 +123,18 @@ by `ORG` and `AGENT`. It prints the score by level with 95% intervals. The file 
 - **One submission per name.** The leaderboard accepts each organisation and agent name
   pair once, and only with all 450 answers. Each measured version gets its own agent name
   (`Jack-v1`, `Jack-v2`, ...).
+
+## Results
+
+Five versions and seven full runs, December 10–13, 2026: 230 of 450 (51.1%) for the baseline,
+354 and 360 (78.7% and 80.0%) for the two runs of v5. The write-up, with the noise level and
+the prediction scored, is in [`showcase/02-dabstep/`](../../showcase/02-dabstep/).
+
+**Run every version twice.** The same commit run twice changed the result of 42 of 450
+questions (v4) and of 16 (v5). Compare pair against pair (mean, right in both runs, questions
+that changed), not one total against another:
+
+```bash
+make dabstep-run SPLIT=default TAG=v6     # then submit and fetch the scores
+make dabstep-run SPLIT=default TAG=v6r    # the same commit; the runner records it
+```

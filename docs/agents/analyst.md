@@ -29,7 +29,27 @@ filters used.
 | --- | --- |
 | `read_file` | Reads a text file in pages of 400 lines (a manual, a readme) |
 | `run_python` | Runs code in a persistent Python session (pandas, numpy); the model sees at most 6,000 characters of output |
+| `invoke_skill` | Loads a skill: a short method document for one kind of problem (`rule-table-matching`, `metric-definitions`) |
 | `submit_answer` | The answer and a summary; ends the question |
+
+## Rule-table helpers
+
+Tested functions are already imported in the Python session
+([`rule_tables.py`](../../src/baseagent/datatools/rule_tables.py),
+[tests](../../tests/datatools/test_rule_tables.py)). They match records against a table of
+conditional rules (fees, prices, eligibility) where an empty field means "any value":
+
+| Helper | What it does |
+| --- | --- |
+| `filter_rules(rules, **values)` | The rules whose conditions allow these values |
+| `match_pairs(records, rules, fields, rule_id=, rule_cols=, record_cols=)` | Every (record, rule) pair that matches, with the rule's fields and the record's columns carried along |
+| `add_monthly_metrics(records, by, amount, flag, rate_by)` | Each record's monthly volume and flagged rate for its group, the rate in percent |
+| `matches`, `in_range`, `is_any` | The pieces, for one record or one condition |
+
+They exist because the agent, writing a new matcher for every question, got a wildcard wrong
+now and then. Each wrong use seen in the logs is now an error with a message the agent can
+act on, never a silent wrong match: a fraction against a percent condition, two output
+columns with one name, a list where a record has one value.
 
 ## The checks in `submit_answer`
 
@@ -37,7 +57,7 @@ filters used.
   answer shape: a number with at most N decimals, a comma-separated list, `name:fee`, a
   `[group: amount, ]` list sorted by amount, one letter, `X. Y`, yes/no, a name or a
   country code. These shapes cover all 38 guideline patterns in DABStep's 450 questions.
-  `Not Applicable` must be spelled exactly. For "the selected ACI ... `{card_scheme}:{fee}`",
+  A list may be long: only its format is checked, not its length. `Not Applicable` must be spelled exactly. For "the selected ACI ... `{card_scheme}:{fee}`",
   the part before the colon must be an ACI letter (v1 once answered `NexPay:0.20`).
 - **Not Applicable.** Questioned once: are empty rule fields (meaning *any value*) counted as
   matches, and is the entity really missing? In v1 it was right 1 time in 18.
@@ -58,3 +78,10 @@ Datasets downloaded by make commands are linked read-only into each chat as
 seven context files, never the task files with answers. The Python session isn't
 sandboxed, so code could still find the repo's `data/` folder on purpose. That could
 only affect the 10 dev questions; the 450 scored answers aren't on disk.
+
+## How well it does
+
+On DABStep's 450 scored questions: 51.1% with tools and checks alone; 78.7% and 80.0% in
+the two runs of the fifth version, with the same result in both runs on 434 of the 450
+questions. How it got there, and what it still gets wrong, is in
+[`showcase/02-dabstep/`](../../showcase/02-dabstep/).

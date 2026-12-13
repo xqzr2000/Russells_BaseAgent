@@ -2,6 +2,37 @@
 
 Newest first. Task entries link their folder; PR numbers link the code.
 
+## 2026-12-13 · DABStep closed: v5, run twice
+
+- `Jack-v5` and `Jack-v5r` (the same code twice) scored **354 and 360 of 450** (78.7% and
+  80.0%). Against the v4 pair: mean 344 → 357, questions right in both runs 323 → 349,
+  questions that change between two identical runs **42 → 16** (paired test over all four
+  runs, p = 0.0004).
+- v5 changed the tools, not the wording ([#51](https://github.com/xqzr2000/Russells_BaseAgent/pull/51), [#52](https://github.com/xqzr2000/Russells_BaseAgent/pull/52)): a helper
+  that returns the monthly figures in percent from the right rows, a matcher that carries
+  the rule's amounts so nothing is looked up by position, and errors where there used to be
+  silent wrong matches. Rule IDs read as list positions went from 8 and 6 questions to 0 and 0.
+- The prediction written before the runs held on 18 of 24 rows. The percent guard never
+  fired: with the new helper the agent had no fraction to pass.
+- The logs of the 16 remaining flips: one more silent input (a list where one value belongs;
+  the helpers now refuse it, [#53](https://github.com/xqzr2000/Russells_BaseAgent/pull/53)), and 15 readings of the question.
+- What didn't move: the questions right in at least one of two runs are 365 for v4 and v5
+  alike, and 83 questions were never right in any of the seven runs.
+- The showcase folder is complete: [`02-dabstep/`](02-dabstep/) with the walkthrough
+  notebook (v1 to v5), TASK, HARNESS and RESULTS. Next: Spider 2.0-Lite.
+
+## 2026-12-12 · v4: tested helpers, and the same code twice
+
+- `Jack-v4` scored **339**, eight below v3. The same commit run again (`Jack-v4r`) scored
+  **349**. With nothing changed, **42 of 450 questions changed result**: the noise level
+  for every comparison, and larger than any difference since v2.
+- The targeted fixes held in both runs: of 13 questions lost in v3 to the length check or a
+  hand-written matcher, 11 were right in v4 and 13 in v4r. Refusals fell from 15 questions
+  to 3; rule questions called the tested helpers 91% of the time (none before).
+- Reading both logs of the 42 flips gave the v5 list: a rule ID read as a list position, a
+  fraud level passed as a fraction, a year's figures used as a month's, wildcards dropped by
+  a plain filter. From here a version is two runs, and a prediction is written before each.
+
 ## 2026-12-12 · v3: one more skill, and what the logs showed
 
 - `Jack-v2` scored **341/450 = 75.8%** (Dec 11): +24.7 points over v1 (95% interval 20.1 to

@@ -220,8 +220,8 @@ def test_match_pairs_refuses_a_field_asked_for_from_both_sides():
     records = pd.DataFrame({"kind": ["S", "R"], "rate": [1, 2]})
     with pytest.raises(ValueError, match=r"'rate' from rule_cols and record_cols"):
         match_pairs(records, PRICED, ["kind"], rule_id="ID", rule_cols=["rate"], record_cols=["rate"])
-    # the fix the message names: rename the record's column
-    renamed = records.rename(columns={"rate": "tx_rate"})
+    # the fix the message names: give the record's side its own name
+    renamed = records.assign(tx_rate=records["rate"])
     pairs = match_pairs(renamed, PRICED, ["kind"], rule_id="ID", rule_cols=["rate"], record_cols=["tx_rate"])
     assert pairs.rate.tolist() == [10, 20, 20, 30] and pairs.tx_rate.tolist() == [1, 1, 2, 2]
 
@@ -244,3 +244,35 @@ def test_match_pairs_rule_id_in_rule_cols_is_not_a_clash():
     records = pd.DataFrame({"kind": ["S"]})
     pairs = match_pairs(records, PRICED, ["kind"], rule_id="ID", rule_cols=["ID", "rate"])
     assert list(pairs.columns) == ["record", "ID", "rate"] and pairs.ID.tolist() == [1, 2]
+
+
+def test_match_pairs_clash_message_names_every_clashing_column():
+    records = pd.DataFrame({"kind": ["S"], "rate": [1], "label": ["x"]})
+    with pytest.raises(ValueError) as err:
+        match_pairs(records, PRICED, ["kind"], rule_id="ID", rule_cols=["rate", "label"],
+                    record_cols=["rate", "label"])
+    assert "tx_rate=records['rate']" in str(err.value) and "tx_label=records['label']" in str(err.value)
+
+
+# --- a list where a record's value belongs (DABStep v5, question 1744) -------------------------
+# account_type given as ['H'] per record equalled no item of any rule's list, so only the
+# wildcard rules matched: 68 fee IDs where there were 86, and no error.
+
+LISTED = [{"ID": 1, "kind": ["H", "R"]}, {"ID": 2, "kind": []}, {"ID": 3, "kind": ["S"]}]
+
+
+def test_match_pairs_refuses_a_list_as_a_record_value():
+    records = pd.DataFrame({"kind": [["H"]] * 2})
+    with pytest.raises(ValueError, match=r"value for 'kind' must be one value, not a list"):
+        match_pairs(records, LISTED, ["kind"], rule_id="ID")
+    plain = pd.DataFrame({"kind": ["H", "H"]})
+    assert match_pairs(plain, LISTED, ["kind"], rule_id="ID").ID.tolist() == [1, 2, 1, 2]
+
+
+@pytest.mark.parametrize("value", [["H"], ("H",), {"H"}, np.array(["H"])])
+def test_filter_rules_and_matches_refuse_a_list_value(value):
+    with pytest.raises(ValueError, match="must be one value, not a list"):
+        filter_rules(LISTED, kind=value)
+    with pytest.raises(ValueError, match="must be one value, not a list"):
+        matches({"kind": value}, LISTED[0], ["kind"])
+    assert [r["ID"] for r in filter_rules(LISTED, kind="H")] == [1, 2]

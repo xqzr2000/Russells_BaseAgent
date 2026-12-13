@@ -39,6 +39,11 @@ between 0 and 1 against one of them raises ``ValueError``, because it is almost 
 fraction (0.0808) that would otherwise match the wrong rules without any error (DABStep v4:
 1689 and 1789 compared 0.0808 with ``<7.2%``, true). A level that really is under 1% can be
 passed as text with its sign: ``"0.5%"``.
+
+A record's value for a field is one value, never a list. A list (``account_type`` given as
+``["H"]``) raises ``ValueError``: it used to equal no item of any rule's list, so only the
+wildcard rules matched and the answer came out short with no error (DABStep v5: 1744 found
+68 fee IDs where there were 86).
 """
 
 from __future__ import annotations
@@ -132,8 +137,20 @@ def in_range(value: Any, condition: str) -> bool:
     return str(value).strip().lower() == cond
 
 
+def _check_single(value: Any, field: str | None = None) -> None:
+    """Refuse a list, tuple, set or array as a record's value: a record has one value per
+    field, and a list equals no item of a rule's list, so only wildcard rules would match."""
+    if isinstance(value, (list, tuple, set, frozenset)) or _is_array(value):
+        where = f" for {field!r}" if field else ""
+        raise ValueError(
+            f"a record's value{where} must be one value, not a list ({value!r}): a list matches "
+            f"only the rules where the field is empty, with no error. Pass the value itself "
+            f"('H', not ['H']); for an entity with several values, match once per value.")
+
+
 def _accepts(condition: Any, value: Any) -> bool:
     """One condition against one value."""
+    _check_single(value)
     if is_any(condition):
         return True
     if isinstance(condition, (list, tuple, set, frozenset)) or _is_array(condition):
@@ -169,6 +186,7 @@ def matches(record: Mapping[str, Any], rule: Mapping[str, Any],
         {rule field: record key}. Check all of the rule's condition fields, not a subset.
     """
     for rule_field, record_key in _field_map(fields).items():
+        _check_single(record[record_key], record_key)
         if not _accepts(rule.get(rule_field), record[record_key]):
             return False
     return True
@@ -184,9 +202,13 @@ def filter_rules(rules: Any, **values: Any) -> Any:
         filter_rules(fees, account_type="S", aci="C")
     """
     if hasattr(rules, "columns"):
+        for field, value in values.items():
+            _check_single(value, field)
         keep = [all(_accepts(row.get(f), v) for f, v in values.items())
                 for row in rules.to_dict("records")]
         return rules[keep]
+    for field, value in values.items():
+        _check_single(value, field)
     return [r for r in rules if all(_accepts(r.get(f), v) for f, v in values.items())]
 
 
@@ -204,11 +226,12 @@ def _check_output_names(rule_id: str | None, rule_cols: list[str], record_cols: 
     clashes = {name: where for name, where in sources.items() if len(where) > 1}
     if clashes:
         detail = "; ".join(f"{name!r} from {' and '.join(where)}" for name, where in clashes.items())
+        copies = ", ".join(f"tx_{name}=records[{name!r}]" for name in clashes)
         raise ValueError(
             f"match_pairs would make two columns with the same name ({detail}), and one would "
-            f"silently replace the other. Rename the record's column first, e.g. "
-            f"records.rename(columns={{{next(iter(clashes))!r}: 'tx_{next(iter(clashes))}'}}), "
-            f"and pass the new name in record_cols.")
+            f"silently replace the other. Give the record's side its own name: "
+            f"records = records.assign({copies}), then pass the tx_ name(s) in record_cols. "
+            f"fields stays as it is.")
 
 
 def match_pairs(records: Any, rules: Any, fields: Iterable[str] | Mapping[str, str],
@@ -225,10 +248,13 @@ def match_pairs(records: Any, rules: Any, fields: Iterable[str] | Mapping[str, s
       rule charges), so nothing has to be looked up afterwards;
     * ``record_cols``: these columns of the record (e.g. its amount).
 
+    Each record column in ``fields`` holds one value per record, never a list (``"H"``, not
+    ``["H"]``): a list raises ValueError.
+
     Every output column needs its own name: a field asked for from both the rule and the
     record (``aci`` in both ``rule_cols`` and ``record_cols``) raises ValueError instead of
-    one silently replacing the other. Rename one side first, e.g.
-    ``tx.rename(columns={"aci": "tx_aci"})``.
+    one silently replacing the other. Give the record's side its own name first, e.g.
+    ``tx.assign(tx_aci=tx["aci"])`` with ``record_cols=["tx_aci"]``.
 
     records: a DataFrame with one column per record key in ``fields``.
     rules: a list of rule dicts or a DataFrame.
@@ -252,10 +278,12 @@ def match_pairs(records: Any, rules: Any, fields: Iterable[str] | Mapping[str, s
     if missing:
         raise KeyError(f"records have no column(s) {missing}; add them (e.g. monthly values) first")
 
-    def hashable(v: Any) -> Any:
-        return tuple(v) if isinstance(v, (list, set)) else v
+    for key in dict.fromkeys(keys):
+        if records[key].dtype == object:  # only an object column can hold lists
+            for value in records[key]:
+                _check_single(value, key)
 
-    signature = records[keys].apply(lambda row: tuple(hashable(v) for v in row), axis=1)
+    signature = records[keys].apply(tuple, axis=1)
     matched_by_signature: dict[tuple, list] = {}
     for sig in pd.unique(signature):
         record = dict(zip(keys, sig))

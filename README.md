@@ -9,7 +9,7 @@ class YourAgent(BaseAgent):
 
 It grew out of the [CMU 11-768 AI Agents assignment](https://www.cmu-agents.com/#/assignments) and borrows ideas from [smolagents](https://github.com/huggingface/smolagents) (typed tools, small core), [OpenManus](https://github.com/FoundationAgents/OpenManus) (agent state, cleanup), and [Microsoft Agent Framework](https://github.com/microsoft/agent-framework) (composition, events for a dev UI).
 
-**Where it's going:** Jack, the coordinator, will represent me to recruiters at a public URL by summer 2027. The data scientist behind him is being built task by task on real data-science work: a Kaggle competition, then the DABStep and Spider 2.0 benchmarks. See the [roadmap](docs/roadmap.md) and the [showcase](showcase/).
+**Where it's going:** Jack, the coordinator, will represent me to recruiters at a public URL by summer 2027. The data scientist behind him is being built task by task on real data-science work: a Kaggle image task, the DABStep benchmark (51.1% → 79.3% over five measured rounds), and next Spider 2.0. See the [roadmap](docs/roadmap.md) and the [showcase](showcase/).
 
 ## What does `BaseAgent` do?
 
