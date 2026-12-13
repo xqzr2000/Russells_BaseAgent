@@ -62,7 +62,7 @@ def test_a_refused_right_answer_that_was_changed_is_counted(tmp_path):
 
     assert "| 2 | 1, 2, 3 | right | 3 | wrong | yes |" in text  # right in run b, so known right
     assert "Right answers refused and then changed to wrong ones: 1." in text
-    assert "used the tested helpers: 1" in text  # question 1 called filter_rules
+    assert "used the tested matching helpers: 1" in text  # question 1 called filter_rules
     assert "wrote their own matcher instead: 1" in text  # question 2's own matches() isn't the helper
     assert "fixed (wrong → right): 1; broke (right → wrong): 1" in text
     assert "1 × the answer is N characters, longer than any answer of this shape." in text
@@ -93,5 +93,45 @@ def test_a_plain_comparison_filter_on_a_rule_table_is_counted(tmp_path):
                     ("submit_answer", {"answer": "1", "summary": "s"}, False, "ok")),
     })
     text = traj.report([run], [])
-    assert "no helper, plain comparison filter on the rule table (may drop wildcards): 1" in text
-    assert "used the tested helpers: 1" in text
+    assert "no matching helper, plain comparison filter on the rule table (may drop wildcards): 1" in text
+    assert "used the tested matching helpers: 1" in text
+
+
+def test_the_monthly_helper_does_not_hide_a_plain_filter(tmp_path):
+    # review II, finding 5: add_monthly_metrics computes inputs and matches nothing; a question that
+    # calls it and then filters the rules by hand is still a plain filter, as it was in v4
+    run = write_run(tmp_path, "a", {
+        "1": events(("run_python", {"code": "fees = pd.DataFrame(json.load(open('fees.json')))\n"
+                                            "tx = add_monthly_metrics(p, 'merchant', 'eur_amount', 'f', rate_by='value')\n"
+                                            "sel = fees[fees.is_credit == True]"}, False, "95"),
+                    ("submit_answer", {"answer": "0.35", "summary": "s"}, False, "ok")),
+        "2": events(("run_python", {"code": "fees = json.load(open('fees.json'))\n"
+                                            "tx = add_monthly_metrics(p, 'merchant', 'eur_amount', 'f', rate_by='value')\n"
+                                            "pairs = match_pairs(tx, fees, F, rule_id='ID')"}, False, "1"),
+                    ("submit_answer", {"answer": "0.36", "summary": "s"}, False, "ok")),
+    })
+    text = traj.report([run], [])
+    assert "used the tested matching helpers: 1" in text
+    assert "used add_monthly_metrics: 2" in text
+    assert "no matching helper, plain comparison filter on the rule table (may drop wildcards): 1" in text
+    t = traj.load_trajectory(run / "logs" / "1.1.json")
+    assert t.used_helpers and not t.used_matching_helpers and t.plain_filter
+
+
+def test_a_plain_filter_beside_a_matching_helper_is_counted_as_mixed(tmp_path):
+    run = write_run(tmp_path, "a", {
+        # matched with the helper, then narrowed the rules by hand on a condition field: mixed
+        "7": events(("run_python", {"code": "fees = pd.DataFrame(json.load(open('fees.json')))\n"
+                                            "ok = filter_rules(fees, aci='C')\n"
+                                            "sel = fees[fees.card_scheme == 'X']"}, False, "3"),
+                    ("submit_answer", {"answer": "1", "summary": "s"}, False, "ok")),
+        # selecting the matched rules by ID is not a wildcard filter: not mixed
+        "8": events(("run_python", {"code": "fees = pd.DataFrame(json.load(open('fees.json')))\n"
+                                            "pairs = match_pairs(tx, fees.to_dict('records'), F, rule_id='ID')\n"
+                                            "used = fees[fees.ID.isin(pairs.ID)]\n"
+                                            "one = fees[fees['ID'] == 5]"}, False, "2"),
+                    ("submit_answer", {"answer": "2", "summary": "s"}, False, "ok")),
+    })
+    text = traj.report([run], [])
+    assert "- mixed: a matching helper and a plain comparison filter on a rule field: 1 (7)" in text
+    assert "no matching helper, plain comparison filter on the rule table (may drop wildcards): 0" in text

@@ -190,6 +190,27 @@ def filter_rules(rules: Any, **values: Any) -> Any:
     return [r for r in rules if all(_accepts(r.get(f), v) for f, v in values.items())]
 
 
+def _check_output_names(rule_id: str | None, rule_cols: list[str], record_cols: list[str]) -> None:
+    """Refuse a match_pairs output in which two columns would share a name: the later one
+    would overwrite the earlier and the frame would look right with the wrong values."""
+    sources: dict[str, list[str]] = {"record": ["the record index"]}
+    sources.setdefault(rule_id or "rule_position", []).append(
+        "rule_id" if rule_id else "the rule position")
+    for col in rule_cols:
+        if col != rule_id:
+            sources.setdefault(col, []).append("rule_cols")
+    for col in record_cols:
+        sources.setdefault(col, []).append("record_cols")
+    clashes = {name: where for name, where in sources.items() if len(where) > 1}
+    if clashes:
+        detail = "; ".join(f"{name!r} from {' and '.join(where)}" for name, where in clashes.items())
+        raise ValueError(
+            f"match_pairs would make two columns with the same name ({detail}), and one would "
+            f"silently replace the other. Rename the record's column first, e.g. "
+            f"records.rename(columns={{{next(iter(clashes))!r}: 'tx_{next(iter(clashes))}'}}), "
+            f"and pass the new name in record_cols.")
+
+
 def match_pairs(records: Any, rules: Any, fields: Iterable[str] | Mapping[str, str],
                 rule_id: str | None = None, rule_cols: Iterable[str] = (),
                 record_cols: Iterable[str] = ()) -> Any:
@@ -203,6 +224,11 @@ def match_pairs(records: Any, rules: Any, fields: Iterable[str] | Mapping[str, s
     * ``rule_cols``: these fields of the matched rule, one column each (e.g. the amounts a
       rule charges), so nothing has to be looked up afterwards;
     * ``record_cols``: these columns of the record (e.g. its amount).
+
+    Every output column needs its own name: a field asked for from both the rule and the
+    record (``aci`` in both ``rule_cols`` and ``record_cols``) raises ValueError instead of
+    one silently replacing the other. Rename one side first, e.g.
+    ``tx.rename(columns={"aci": "tx_aci"})``.
 
     records: a DataFrame with one column per record key in ``fields``.
     rules: a list of rule dicts or a DataFrame.
@@ -221,7 +247,8 @@ def match_pairs(records: Any, rules: Any, fields: Iterable[str] | Mapping[str, s
     field_map = _field_map(fields)
     keys = list(field_map.values())
     rule_cols, record_cols = list(rule_cols), list(record_cols)
-    missing = [k for k in [*keys, *record_cols] if k not in records.columns]
+    _check_output_names(rule_id, rule_cols, record_cols)
+    missing =[k for k in [*keys, *record_cols] if k not in records.columns]
     if missing:
         raise KeyError(f"records have no column(s) {missing}; add them (e.g. monthly values) first")
 

@@ -79,7 +79,10 @@ It writes `trajectories.md` into the newer run's folder (and prints it):
 - every `submit_answer` refusal, with the refused answer, the final answer and which was right.
   **A right answer refused and then changed is a harness bug.** That is how the v3 review found
   the length check that turned right 400-ID lists into wrong ones;
-- on rule-table questions, how many used the tested helpers and how many wrote their own matcher;
+- on rule-table questions, how many used the tested matching helpers, how many used
+  `add_monthly_metrics` (counted on its own: it matches nothing), how many wrote their own
+  matcher, and how many filtered the rule table by hand, with no matching helper or alongside
+  one ("mixed", listed by question);
 - the questions that flipped between the two runs, side by side: where to read logs first.
 
 "Right" comes only from our own score files. Scores are optional; without them the refusals

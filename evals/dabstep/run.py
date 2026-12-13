@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import shutil
 import subprocess
@@ -144,34 +145,57 @@ class Runner:
 
 # ---------------------------------------------------------------- the run
 
-def git_commit() -> str:
+def _revision(repo: Path) -> str | None:
+    """``repo``'s short commit, with ``-dirty-<hash>`` when it has uncommitted changes. The
+    hash covers the diff of tracked files and the untracked files outside .gitignore, so two
+    different sets of edits on one commit are two revisions, and so is a new untracked file
+    (a helper the code imports)."""
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                              check=True).stdout
+
     try:
-        sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
-                             text=True, check=True).stdout.strip()
-        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT,
-                               capture_output=True, text=True).stdout.strip()
-        return sha + ("-dirty" if dirty else "")
+        sha = git("rev-parse", "--short", "HEAD").strip()
+        if not sha:
+            return None
+        diff = git("diff", "HEAD")
+        untracked = git("ls-files", "--others", "--exclude-standard").split()
     except (OSError, subprocess.CalledProcessError):
-        return "unknown"
+        return None
+    if not diff and not untracked:
+        return sha
+    digest = hashlib.sha256(diff.encode())
+    for name in sorted(untracked):
+        digest.update(name.encode())
+        try:
+            digest.update((repo / name).read_bytes())
+        except OSError:
+            pass
+    return f"{sha}-dirty-{digest.hexdigest()[:8]}"
+
+
+def git_commit() -> str:
+    return _revision(ROOT) or "unknown"
 
 
 def skills_commit() -> str | None:
-    """The commit of the knowledge/ submodule (the skills the analyst loads), if it is there."""
-    try:
-        return subprocess.run(["git", "-C", str(ROOT / "knowledge"), "rev-parse", "--short", "HEAD"],
-                              capture_output=True, text=True, check=True).stdout.strip() or None
-    except (OSError, subprocess.CalledProcessError):
+    """The commit of the knowledge/ submodule (the skills the analyst loads), if it is there,
+    marked dirty the same way when its files have uncommitted changes."""
+    if not (ROOT / "knowledge" / ".git").exists():
         return None
+    return _revision(ROOT / "knowledge")
 
 
 def changed_since(run: dict, commit: str, skills: str | None) -> list[str]:
     """What differs between a run's recorded code and the code now. Continuing a run on other
-    code would mix two versions under one name and one set of metadata."""
+    code would mix two versions under one name and one set of metadata. Skills the run had
+    and the checkout no longer has (an empty knowledge/ submodule) count as a change: the
+    rest of the run would go without them."""
     changes = []
     if run.get("commit") not in (None, "unknown") and commit != "unknown" and run["commit"] != commit:
         changes.append(f"commit {run['commit']} -> {commit}")
-    if run.get("skills_commit") and skills and run["skills_commit"] != skills:
-        changes.append(f"skills {run['skills_commit']} -> {skills}")
+    if run.get("skills_commit") and run["skills_commit"] != skills:
+        changes.append(f"skills {run['skills_commit']} -> {skills or 'missing'}")
     return changes
 
 
