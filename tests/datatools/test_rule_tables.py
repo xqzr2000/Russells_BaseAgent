@@ -210,3 +210,37 @@ def test_match_pairs_carries_rule_and_record_columns():
     assert none.empty and list(none.columns) == ["record", "ID", "rate", "amount"]
     with pytest.raises(KeyError, match="no column"):
         match_pairs(records, PRICED, ["kind"], record_cols=["missing"])
+
+
+# --- output column collisions (review II, 7) ---------------------------------------------------
+# DABStep rules and payments share aci, card_scheme and is_credit: asking for one from both
+# sides used to keep the record's value under the rule's name, with no error.
+
+def test_match_pairs_refuses_a_field_asked_for_from_both_sides():
+    records = pd.DataFrame({"kind": ["S", "R"], "rate": [1, 2]})
+    with pytest.raises(ValueError, match=r"'rate' from rule_cols and record_cols"):
+        match_pairs(records, PRICED, ["kind"], rule_id="ID", rule_cols=["rate"], record_cols=["rate"])
+    # the fix the message names: rename the record's column
+    renamed = records.rename(columns={"rate": "tx_rate"})
+    pairs = match_pairs(renamed, PRICED, ["kind"], rule_id="ID", rule_cols=["rate"], record_cols=["tx_rate"])
+    assert pairs.rate.tolist() == [10, 20, 20, 30] and pairs.tx_rate.tolist() == [1, 1, 2, 2]
+
+
+@pytest.mark.parametrize("rule_id, rule_cols, record_cols, name", [
+    ("ID", [], ["ID"], "ID"),                       # a record column named like the rule ID
+    (None, [], ["rule_position"], "rule_position"),
+    (None, ["record"], [], "record"),               # the reserved record-index column
+    (None, [], ["record"], "record"),
+    (None, ["rule_position"], [], "rule_position"),
+])
+def test_match_pairs_refuses_reserved_and_id_names(rule_id, rule_cols, record_cols, name):
+    records = pd.DataFrame({"kind": ["S"], "ID": [9], "record": [0], "rule_position": [5]})
+    rules = [{**r, "record": 1, "rule_position": 2} for r in PRICED]
+    with pytest.raises(ValueError, match=repr(name)):
+        match_pairs(records, rules, ["kind"], rule_id=rule_id, rule_cols=rule_cols, record_cols=record_cols)
+
+
+def test_match_pairs_rule_id_in_rule_cols_is_not_a_clash():
+    records = pd.DataFrame({"kind": ["S"]})
+    pairs = match_pairs(records, PRICED, ["kind"], rule_id="ID", rule_cols=["ID", "rate"])
+    assert list(pairs.columns) == ["record", "ID", "rate"] and pairs.ID.tolist() == [1, 2]

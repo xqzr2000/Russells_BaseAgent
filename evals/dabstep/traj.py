@@ -15,8 +15,12 @@ Sections:
   answer, and (with scores) which of the two was right. A right answer that was refused and
   then changed is a harness bug.
 * **Rule-table helpers:** on questions that load the rule table (e.g. ``fees.json``), how many
-  used the tested helpers (``filter_rules``, ``match_pairs``, ``matches``) and how many wrote
-  their own matcher.
+  used the tested matching helpers (``filter_rules``, ``match_pairs``, ``matches``, ...), how
+  many used ``add_monthly_metrics``, how many wrote their own matcher, and how many filtered
+  the rule table with plain comparisons: with no matching helper, or alongside one ("mixed").
+  The monthly helper is counted on its own line and never as matching: it computes inputs and
+  matches nothing, so a question that calls it and then filters the rules by hand is still a
+  plain filter (review II, finding 5).
 * **Flips** (two runs with scores): questions right in one run and wrong in the other, with
   both answers, step counts, refusals and helper use side by side: where to read logs first.
 
@@ -41,7 +45,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from official_scorer import question_scorer
 
-HELPERS = ("filter_rules", "match_pairs", "matches", "in_range", "is_any", "add_monthly_metrics")
+MATCHING_HELPERS = ("filter_rules", "match_pairs", "matches", "in_range", "is_any")
+MONTHLY_HELPERS = ("add_monthly_metrics",)
+HELPERS = MATCHING_HELPERS + MONTHLY_HELPERS
 CALL = re.compile(r"\b(\w+)\s*\(")
 DEFINED = re.compile(r"\bdef\s+(\w+)\s*\(")
 OWN_MATCHER = re.compile(r"def\s+\w*(match|wild|allow|contain|accept|applies|applicable|cond|ok)\w*\s*\(", re.IGNORECASE)
@@ -49,6 +55,9 @@ RULE_TABLE_HINT = re.compile(r"fees\.json|rule", re.IGNORECASE)  # code that loa
 # A rule table filtered with plain comparisons (rules[rules.flag == True], .eq(), .isin()): rows whose
 # field is empty (a wildcard) are dropped. v4: 1278 and 1296 averaged 95 rules where 109 applied.
 PLAIN_FILTER = re.compile(r"\b\w*(?:fee|rule)\w*(?:\.loc)?\[[^\n]*?(?:==|\.eq\(|\.isin\()", re.IGNORECASE)
+# fees[fees.ID.isin(ids)] after match_pairs selects rules by ID: no wildcard is involved. Left out of
+# the "mixed" count only, so the no-helper count stays the one v4 / v4r were measured with.
+ID_LOOKUP = re.compile(r"""(?:\.ID\b|\[["']ID["']\])\s*(?:==|\.eq\(|\.isin\()""")
 
 
 @dataclass
@@ -73,13 +82,27 @@ class Trajectory:
     def rule_table(self) -> bool:
         return any(RULE_TABLE_HINT.search(c) for c in self.code) or "rule-table-matching" in self.skills
 
-    @property
-    def used_helpers(self) -> bool:
-        """Called one of the tested helpers (not a function of its own with the same name:
-        v1-v3 agents often wrote their own ``matches``)."""
+    def _called(self, names: tuple[str, ...]) -> bool:
+        """Called one of ``names`` (not a function of its own with the same name: v1-v3 agents
+        often wrote their own ``matches``)."""
         defined = {name for c in self.code for name in DEFINED.findall(c)}
         called = {name for c in self.code for name in CALL.findall(c)}
-        return any(h in called and h not in defined for h in HELPERS)
+        return any(h in called and h not in defined for h in names)
+
+    @property
+    def used_helpers(self) -> bool:
+        """Called any tested helper, matching or monthly."""
+        return self._called(HELPERS)
+
+    @property
+    def used_matching_helpers(self) -> bool:
+        """Called a tested matching helper. The figure v4 / v4r's "used the helpers" counts
+        measured: ``add_monthly_metrics`` did not exist then."""
+        return self._called(MATCHING_HELPERS)
+
+    @property
+    def used_monthly_helper(self) -> bool:
+        return self._called(MONTHLY_HELPERS)
 
     @property
     def own_matcher(self) -> bool:
@@ -87,9 +110,17 @@ class Trajectory:
 
     @property
     def plain_filter(self) -> bool:
-        """Filtered a rule table with plain comparisons and never called a helper: empty
-        (wildcard) fields may have been dropped. A hint to read the log, not a verdict."""
-        return not self.used_helpers and any(PLAIN_FILTER.search(c) for c in self.code)
+        """Filtered a rule table with plain comparisons and never called a matching helper:
+        empty (wildcard) fields may have been dropped. A hint to read the log, not a verdict."""
+        return not self.used_matching_helpers and any(PLAIN_FILTER.search(c) for c in self.code)
+
+    @property
+    def mixed_filter(self) -> bool:
+        """Called a matching helper and also filtered a rule table with plain comparisons on a
+        condition field (ID lookups left out): the helper may not be what made the answer."""
+        return self.used_matching_helpers and any(
+            PLAIN_FILTER.search(line) and not ID_LOOKUP.search(line)
+            for c in self.code for line in c.splitlines())
 
 
 def load_trajectory(path: Path) -> Trajectory:
@@ -194,14 +225,20 @@ def run_section(name: str, trajs: dict[str, Trajectory], right: dict[str, str]) 
                        "Each is a harness bug: the check, not the analysis, cost the question."), ""]
 
     rule_qs = [t for t in trajs.values() if t.rule_table]
-    helpers = sum(t.used_helpers for t in rule_qs)
-    own = sum(t.own_matcher and not t.used_helpers for t in rule_qs)
+    helpers = sum(t.used_matching_helpers for t in rule_qs)
+    monthly = sum(t.used_monthly_helper for t in rule_qs)
+    own = sum(t.own_matcher and not t.used_matching_helpers for t in rule_qs)
+    mixed = sorted((t.task_id for t in rule_qs if t.mixed_filter),
+                   key=lambda x: int(x) if x.isdigit() else x)
     lines += ["### Rule-table helpers", "",
               f"- questions that work with a rule table: {len(rule_qs)}",
-              f"- used the tested helpers: {helpers}",
+              f"- used the tested matching helpers: {helpers}",
+              f"- used add_monthly_metrics: {monthly}",
               f"- wrote their own matcher instead: {own}",
-              ("- no helper, plain comparison filter on the rule table (may drop wildcards): "
-               f"{sum(t.plain_filter and not t.own_matcher for t in rule_qs)}"), ""]
+              ("- no matching helper, plain comparison filter on the rule table (may drop wildcards): "
+               f"{sum(t.plain_filter and not t.own_matcher for t in rule_qs)}"),
+              ("- mixed: a matching helper and a plain comparison filter on a rule field: "
+               f"{len(mixed)}" + (f" ({', '.join(mixed)})" if mixed else "")), ""]
     return lines
 
 
@@ -223,8 +260,12 @@ def flips_section(name_a: str, a: dict[str, Trajectory], sa: dict[str, dict],
             if t.refusals:
                 bits.append(f"refused {len(t.refusals)}×")
             if t.rule_table:
-                bits.append("helpers" if t.used_helpers else ("own matcher" if t.own_matcher else
-                                                        "plain filter" if t.plain_filter else "no matcher"))
+                bits.append(("helpers + plain filter" if t.mixed_filter else "helpers")
+                            if t.used_matching_helpers else
+                            ("own matcher" if t.own_matcher else
+                             "plain filter" if t.plain_filter else "no matcher"))
+                if t.used_monthly_helper:
+                    bits.append("monthly helper")
             return ", ".join(bits)
 
         return (f"| {tid} | {short(sa[tid].get('agent_answer'), 30)} | {cell(ta)} | "

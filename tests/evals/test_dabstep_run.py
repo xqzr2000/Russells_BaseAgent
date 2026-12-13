@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -154,6 +155,43 @@ def test_changed_since_names_what_differs():
     # runs from before the skills commit was recorded, and checkouts without git, are not blocked
     assert run.changed_since({"commit": "abc1234"}, "abc1234", "9ba702e") == []
     assert run.changed_since({"commit": "unknown"}, "abc1234", None) == []
+    # review II, finding 6: skills the run had and the checkout lost are a change, not a match
+    assert run.changed_since(started, "abc1234", None) == ["skills 9ba702e -> missing"]
+
+
+def _git(repo, *args):
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+
+def test_revision_tells_different_edits_and_new_files_apart(tmp_path):
+    repo = tmp_path / "r"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / ".gitignore").write_text("runs/\n")
+    (repo / "a.py").write_text("x = 1\n")
+    _git(repo, "add", ".")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+    clean = run._revision(repo)
+    assert clean and "dirty" not in clean
+    (repo / "runs").mkdir()
+    (repo / "runs" / "out.json").write_text("{}")         # ignored output: still clean
+    assert run._revision(repo) == clean
+    (repo / "a.py").write_text("x = 2\n")
+    first = run._revision(repo)
+    (repo / "a.py").write_text("x = 3\n")
+    second = run._revision(repo)
+    assert first.startswith(clean + "-dirty-") and second.startswith(clean + "-dirty-") and first != second
+    (repo / "a.py").write_text("x = 1\n")
+    (repo / "helper.py").write_text("def f(): pass\n")  # a new, untracked file the code may import
+    assert run._revision(repo).startswith(clean + "-dirty-")
+    assert run._revision(tmp_path / "not-a-repo") is None
+
+
+def test_skills_commit_is_none_without_a_checked_out_submodule(tmp_path, monkeypatch):
+    # an empty knowledge/ inside the main checkout used to report the main repo's commit
+    (tmp_path / "knowledge").mkdir()
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    assert run.skills_commit() is None
 
 
 def test_continuing_a_run_on_other_code_is_refused(tmp_path, monkeypatch, capsys):
