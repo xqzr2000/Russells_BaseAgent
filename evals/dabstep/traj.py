@@ -41,7 +41,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from official_scorer import question_scorer
 
-HELPERS = ("filter_rules", "match_pairs", "matches", "in_range", "is_any")
+HELPERS = ("filter_rules", "match_pairs", "matches", "in_range", "is_any", "add_monthly_metrics")
 CALL = re.compile(r"\b(\w+)\s*\(")
 DEFINED = re.compile(r"\bdef\s+(\w+)\s*\(")
 OWN_MATCHER = re.compile(r"def\s+\w*(match|wild|allow|contain|accept|applies|applicable|cond|ok)\w*\s*\(", re.IGNORECASE)

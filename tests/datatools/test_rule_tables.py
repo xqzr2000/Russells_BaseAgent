@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 
 from baseagent.datatools.rule_tables import (
+    add_monthly_metrics,
     filter_rules,
     in_range,
     is_any,
@@ -101,3 +102,77 @@ def test_rules_from_a_dataframe_with_nan_for_none():
     frame["band"] = frame["band"].astype(object).where(frame["band"].notna(), float("nan"))
     records = pd.DataFrame({"kind": ["S"], "code": [10], "flag": [True], "band": [2]})
     assert match_pairs(records, frame, ["kind", "code", "flag", "band"], rule_id="ID")["rule"].tolist() == [1, 2, 4]
+
+
+# --- percent conditions and monthly metrics (DABStep v4: 1689, 1789) ------------------------
+# v4 passed the monthly fraud level as a fraction (0.0808) and the helpers compared it with
+# "<7.2%" as 0.0808 < 7.2: true, the wrong rules, no error.
+
+@pytest.mark.parametrize("value", [0.0808, 0.5, 1, np.float64(0.0772), "0.08"])
+def test_a_fraction_against_a_percent_condition_raises(value):
+    with pytest.raises(ValueError, match="looks like a fraction"):
+        in_range(value, "<7.2%")
+
+
+@pytest.mark.parametrize("value, condition, expected", [
+    (8.08, "7.7%-8.3%", True), (8.08, "<7.2%", False), (0, "<7.2%", True), (0.0, ">8.3%", False),
+    ("0.5%", "<7.2%", True), ("8.08%", "7.7%-8.3%", True), (0.08, "<3", True),  # no % sign: no check
+])
+def test_percentages_zero_and_signed_text_pass(value, condition, expected):
+    assert in_range(value, condition) is expected
+
+
+def test_match_pairs_refuses_a_fraction_instead_of_matching_the_wrong_rules():
+    rules = [{"ID": 1, "level": "<7.2%"}, {"ID": 2, "level": "7.7%-8.3%"}]
+    with pytest.raises(ValueError, match="looks like a fraction"):
+        match_pairs(pd.DataFrame({"level": [0.0808]}), rules, ["level"], rule_id="ID")
+    assert match_pairs(pd.DataFrame({"level": [8.08]}), rules, ["level"], rule_id="ID").rule.tolist() == [2]
+
+
+def _orders():
+    # shop A: January 300 of 1000 flagged by value (30%), 1 of 3 by count; February nothing flagged
+    # shop B: January 50 of 100 (50%); day 32 is 1 February
+    return pd.DataFrame({
+        "shop": ["A", "A", "A", "A", "B", "B"],
+        "year": [2023] * 6,
+        "day_of_year": [1, 15, 31, 32, 10, 20],
+        "amount": [300.0, 200.0, 500.0, 40.0, 50.0, 50.0],
+        "flagged": [True, False, False, False, True, False],
+    })
+
+
+def test_add_monthly_metrics_by_value_in_percent():
+    out = add_monthly_metrics(_orders(), "shop", "amount", "flagged", rate_by="value")
+    assert out.month.tolist() == [1, 1, 1, 2, 1, 1]
+    assert out.monthly_volume.tolist() == [1000.0, 1000.0, 1000.0, 40.0, 100.0, 100.0]
+    assert out.monthly_fraud_level.tolist() == pytest.approx([30, 30, 30, 0, 50, 50])
+
+
+def test_add_monthly_metrics_by_count_and_custom_names():
+    out = add_monthly_metrics(_orders(), "shop", "amount", "flagged", rate_by="count",
+                              volume_col="vol", rate_col="rate")
+    assert out.rate.tolist() == pytest.approx([100 / 3] * 3 + [0, 50, 50])
+    assert "vol" in out and "monthly_fraud_level" not in out
+
+
+def test_add_monthly_metrics_uses_the_whole_month_not_the_rows_kept_later():
+    out = add_monthly_metrics(_orders(), "shop", "amount", "flagged", rate_by="value")
+    day = out[(out.shop == "A") & (out.day_of_year == 15)]  # filter after, as the docstring says
+    assert day.monthly_volume.iloc[0] == 1000.0 and day.monthly_fraud_level.iloc[0] == pytest.approx(30)
+
+
+def test_add_monthly_metrics_month_from_a_month_or_date_column():
+    orders = _orders()
+    orders["when"] = pd.to_datetime("2023-01-01") + pd.to_timedelta(orders.day_of_year - 1, unit="D")
+    by_date = add_monthly_metrics(orders.drop(columns=["year", "day_of_year"]), "shop", "amount",
+                                  "flagged", rate_by="value", date="when")
+    assert by_date.monthly_fraud_level.tolist() == pytest.approx([30, 30, 30, 0, 50, 50])
+    orders["month"] = by_date["month"]
+    assert add_monthly_metrics(orders, "shop", "amount", "flagged", rate_by="value").month.tolist() == [1, 1, 1, 2, 1, 1]
+
+
+def test_add_monthly_metrics_asks_for_the_rate_definition():
+    with pytest.raises(ValueError, match="documentation"):
+        add_monthly_metrics(_orders(), "shop", "amount", "flagged", rate_by="ratio")
+    with pytest.raises(KeyError, match="month="):
+        add_monthly_metrics(_orders().drop(columns=["day_of_year"]), "shop", "amount", "flagged", rate_by="value")
