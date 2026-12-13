@@ -63,6 +63,10 @@ score files, nothing else.
 | [`traces/`](traces/) | Excerpts of the agent's own logs on six questions, used in the notebook. Skill text is left out; right answers to scored questions are withheld |
 | [`figures/`](figures/) | The two charts above, as the notebook draws them |
 
+The method was first used a month earlier, on judging an agent's charts instead of improving
+an agent's answers: [CMU 11-768 Assignment 2](https://github.com/xqzr2000/cmu-11-768-assignment-2), an independent reproduction. `RESULTS.md`
+sets the two side by side, including the lesson that had to be learned twice.
+
 The code is in [`evals/dabstep/`](../../evals/dabstep/) (runner, scorer, trajectory report),
 [`src/baseagent/agents/analyst/`](../../src/baseagent/agents/analyst/) (the agent) and
 [`src/baseagent/datatools/rule_tables.py`](../../src/baseagent/datatools/rule_tables.py)

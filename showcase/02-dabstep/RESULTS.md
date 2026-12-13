@@ -117,6 +117,33 @@ None of the outcomes defined in advance as a failure happened.
 - **Which v5 change did what.** Two skill edits and several harness changes went in together.
 - **Other models.** Every run used GPT-6 Luna.
 
+## The same method, one project earlier
+
+This task reused the habits of an earlier project: an independent reproduction of
+[CMU 11-768 Assignment 2](https://github.com/xqzr2000/cmu-11-768-assignment-2), which builds and measures a *validator* that judges
+charts made by agents. The roles are reversed. There we built the judge, and human labels
+scored it; here an outside scorer judged our agent. The walkthrough notebook is modelled on
+[that project's notebook](https://github.com/xqzr2000/cmu-11-768-assignment-2/blob/main/notebooks/CMU_11_768_Assignment_2_Project_Walkthrough.ipynb).
+
+| Idea | Assignment 2 (Nov 2026): judging an agent's charts | DABStep (Dec 2026): improving an agent's answers |
+| --- | --- | --- |
+| Know the repeat-run spread before claiming a gain | Two passes of one validator gave macro-MCC 0.8657 and 0.8747, so a 0.0021 change was not reported as a gain | Two runs of one agent gave 339 and 349, with 42 answers changed. **Applied late:** only in round four; the first three rounds were read from single scores |
+| Decide with code whatever code can decide | A file check took `execution_failure` MCC from 0.59 to 1.00 with no model call | The rule-matching method moved from a skill into tested helpers: hand-written matchers went from about 180 per run to 0 |
+| An automated check must itself be checked | A deterministic verifier accepted a planted unreadable chart | Our own answer check refused right 414-ID lists; our own report's "own matcher: 0" hid filters that drop wildcards |
+| Plant a known mistake to test the checker | Mutant solutions: a wrong sum rejected, unrotated labels accepted | A reference calculation with one planted mistake reproduced wrong answers to the cent before any fix was written; each slip became a test |
+| Judge a fix on the larger set, not the cases it was built for | An overlay check fixed all 5 misses on our 15 runs and raised false positives on the 110 seed runs from 2 to 12; it shipped switched off | The 28 target questions were picked because they had failed, so the fair baseline was v3's 21, and versions were compared over all 450 |
+| The answer key is for scoring only | No seed IDs or label lookups in the validator | No other team's answers; no tuning on the dev split |
+| Say what the evidence does not show | The 110 seed runs were read to design the changes: no held-out set | The same 450 questions across five rounds: transfer not shown |
+| Set the budget first and log every call | $10 cap; $4.84 for the judge, under $1 for the agents | A cost cap per run; about $10 for seven runs |
+
+What this task added: the last two versions each run twice, a prediction written before each run, paired
+tests question by question, and reading both logs of every question that flipped. What is
+still missing in both projects: a held-out set.
+
+The repeat-run row is the uncomfortable one. Assignment 2 had already measured its own
+repeat-run spread and refused to report a gain inside it. Here the same check came three
+rounds late: until then each round was read from a single score.
+
 ## What we'd carry to the next task
 
 1. Read the logs, not the summaries.

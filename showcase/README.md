@@ -26,6 +26,17 @@ Pick a task you're interested in and open its folder:
 [`BUILD_LOG.md`](BUILD_LOG.md) is the dated history of the whole project and links each
 task.
 
+## Earlier work this builds on
+
+Before BaseAgent, Russell worked through the three CMU 11-768 (*Agents*) assignments as
+independent, non-credit reproductions. Two of them feed this showcase directly:
+
+- [Assignment 1](https://github.com/xqzr2000/cmu-11-768-assignment-1): the agent harness. BaseAgent's ReAct core was carried over and
+  generalized from it.
+- [Assignment 2](https://github.com/xqzr2000/cmu-11-768-assignment-2): evaluating an agent's work. Task 02 reuses its method (measure the
+  repeat-run spread, decide with code what code can decide, check the checker), and
+  [`02-dabstep/RESULTS.md`](02-dabstep/RESULTS.md) compares the two.
+
 ## Who did what
 
 Russell chooses the tasks, makes the design decisions, tests every change in the chat
