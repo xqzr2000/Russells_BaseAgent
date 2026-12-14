@@ -10,7 +10,9 @@ Pick a task you're interested in and open its folder:
 | --- | --- | --- | --- |
 | 01 | [Card classifier](01-card-cnn/): a small CNN on a Kaggle image dataset, trained on a Colab T4 | Building the harness: dataset probe, smoke run before the GPU, skills, a grader | closed 2026-12-05 |
 | 02 | [DABStep benchmark](02-dabstep/): 450 data-analysis questions, 51.1% → 79.3% (mean of two runs) over five versions | Improving an agent in a way that can be measured: failure analysis, skills, tested tools, repeat runs, predictions written before each run | closed 2026-12-13 |
-| 03 | Spider 2.0-Lite, SQLite part | Text-to-SQL with schema retrieval | next |
+| 03 | Spider 2.0-Lite, SQLite part | Text-to-SQL with schema retrieval | next (Dec 14 – Mar 28) |
+| — | Kaggle Playground: one tabular competition | A classic DS task end to end: CV split, baseline, experiments, submission | planned, after Spider |
+| — | DABStep, new version | The v5 harness on unseen questions, then improvement rounds | planned, when released, after Spider |
 
 ## In each task folder
 

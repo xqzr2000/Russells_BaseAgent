@@ -21,7 +21,9 @@ Settings. See the [build log](../showcase/BUILD_LOG.md) for progress.
 | Oct – Nov 2026 | BaseAgent core, Jack, chess coach, Colab T4 runs, knowledge skills | done |
 | Nov 30 – Dec 5 | Close the card-classifier task: last harness fixes, one confirming run | done |
 | Dec 9 – Dec 13 | **DABStep**: a multi-step data-analysis benchmark over documents and tables. 51.1% → 79.3% (mean of two runs) over five versions ([showcase](../showcase/02-dabstep/)) | done |
-| next (was Mar 29 – May 2) | **Spider 2.0-Lite**, SQLite part: text-to-SQL with table retrieval. Also the first test of whether the DABStep harness and habits transfer to new data | next |
+| Dec 14 – Mar 28 | **Spider 2.0-Lite**, SQLite part: text-to-SQL with table retrieval. Also the first test of whether the DABStep harness and habits transfer to new data | next |
+| After Spider, until DABStep's new version is out | **Kaggle Playground**: one tabular competition, done well (fixed CV split, a baseline, one idea per experiment, a final submission) | planned |
+| When released, after Spider | **DABStep, new version**: Jack-v5 runs unchanged first, as an honest score on unseen questions; then improvement rounds on the data analyst | planned |
 | May 3 – Jun 30 | Deploy, monitor, A/B test two harness versions; Jack's recruiter abilities; public URL | committed |
 
 Russell has about 3 hours a week, so a few tasks done well beat many done fast.
@@ -29,8 +31,11 @@ Russell has about 3 hours a week, so a few tasks done well beat many done fast.
 **Changed on 2026-12-13:** DABStep closed after five versions, much sooner than planned.
 The work was never the score: once the remaining wrong answers were readings of open
 questions, more rounds on the same 450 questions would have been tuning on the test set.
-Spider moves up. When DABStep's next version is released, the same harness runs on it
-unchanged, as a check on unseen questions.
+Spider moves up and starts now. When DABStep's next version is released, the same harness runs on it
+unchanged, as a check on unseen questions, and improvement rounds follow. Spider is finished
+first. The release date isn't known, so a Kaggle Playground competition comes back to fill the
+time between them. The reason it was dropped on Dec 9 (reading a competition's page needs a
+browser) still needs an answer before it starts.
 
 **Changed on 2026-12-09:** the Kaggle Playground competition is dropped. Its point was Jack
 starting from a competition's web page, and reading those pages needs a browser, which costs
