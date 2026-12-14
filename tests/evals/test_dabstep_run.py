@@ -203,5 +203,5 @@ def test_continuing_a_run_on_other_code_is_refused(tmp_path, monkeypatch, capsys
     monkeypatch.setattr(run, "git_commit", lambda: "def5678")
     monkeypatch.setattr(run, "skills_commit", lambda: "9ba702e")
     assert run.main(["--run", str(run_dir)]) == 2
-    assert "the code changed since it started (commit abc1234 -> def5678)" in capsys.readouterr().out
+    assert "what it runs on changed since it started (commit abc1234 -> def5678)" in capsys.readouterr().out
     assert "continued_on" not in json.loads((run_dir / "run.json").read_text())

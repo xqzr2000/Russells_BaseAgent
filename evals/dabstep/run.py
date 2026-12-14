@@ -335,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
         if unchecked:
             print("Not checked: " + "; ".join(unchecked))
         if changes and not args.allow_changed:
-            print(f"Not continuing {run['name']}: the code changed since it started ({'; '.join(changes)}).\n"
+            print(f"Not continuing {run['name']}: what it runs on changed since it started ({'; '.join(changes)}).\n"
                   "Its answers would mix two versions. Start a new run, check out the run's commit, "
                   "or pass --allow-changed to continue anyway (the change is then recorded in run.json).")
             return 2
