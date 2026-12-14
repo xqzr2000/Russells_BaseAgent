@@ -19,7 +19,9 @@ Newest first. Task entries link their folder; PR numbers link the code.
 - What didn't move: the questions right in at least one of two runs are 365 for v4 and v5
   alike, and 83 questions were never right in any of the seven runs.
 - The showcase folder is complete: [`02-dabstep/`](02-dabstep/) with the walkthrough
-  notebook (v1 to v5), TASK, HARNESS and RESULTS. Next: Spider 2.0-Lite.
+  notebook (v1 to v5), TASK, HARNESS and RESULTS. Next: Spider 2.0-Lite (Dec 14 – Mar 28),
+  then DABStep's new version when it is released, with a Kaggle Playground competition back
+  in the plan to fill the wait.
 
 ## 2026-12-12 · v4: tested helpers, and the same code twice
 
