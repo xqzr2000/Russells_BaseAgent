@@ -37,7 +37,7 @@ from pydantic import BaseModel
 from baseagent.core import events as ev
 from baseagent.core.events import Attachment
 from baseagent.core.llm import LLMClient, ModelSettings
-from baseagent.core.memory import Memory, rough_tokens, truncate
+from baseagent.core.memory import NUDGE, Memory, is_request, rough_tokens, truncate
 from baseagent.core.skills import SkillLibrary
 from baseagent.core.tools import Tool, ToolContext, ToolError, ToolResult
 from baseagent.core.workspace import Workspace
@@ -127,6 +127,7 @@ class BaseAgent:
         self.state: dict[str, Any] = {}  # free scratch space for tools/subclasses
         self.transcript: list[dict[str, Any]] = []  # every event, for reloads and logs
         self.compactions: list[dict[str, Any]] = []
+        self._compaction_failed_turn: int | None = None
         self.turn = 0
         self.total_usage = ev.Usage()
         self._tools: dict[str, Tool] = {}
@@ -176,7 +177,7 @@ class BaseAgent:
         """This turn's messages so far, from the user's message on."""
         history, message = self.memory.history, getattr(self, "_turn_message", None)
         for index in range(len(history) - 1, -1, -1):  # by content: compaction moves positions
-            if history[index].get("role") == "user" and history[index].get("content") == message:
+            if is_request(history[index]) and history[index].get("content") == message:
                 return history[index:]
         return history
 
@@ -270,7 +271,10 @@ class BaseAgent:
                     stop_reason = "step_limit"
                     final_text = f"(Stopped after reaching the {self.settings.max_steps}-step limit.)"
                     break
+                compactions_before = len(self.compactions)
                 await self.maybe_compact(turn)
+                for entry in self.compactions[compactions_before:]:  # summary calls cost tokens too
+                    usage = usage + ev.Usage(**entry["usage"])
                 steps += 1
                 await self.emit(ev.StepStart(turn=turn, step=steps))
 
@@ -305,16 +309,14 @@ class BaseAgent:
                             f"{self.settings.max_output_tokens}) before writing anything" if cut_off else "") + ".)"
                         await self.emit(ev.Error(turn=turn, message=final_text))
                         break
-                    self.memory.add({"role": "user",
-                                     "content": EMPTY_REPLY_NUDGE + (CUT_OFF_NOTE if cut_off else "")})
+                    self.nudge(EMPTY_REPLY_NUDGE + (CUT_OFF_NOTE if cut_off else ""))
                     continue
                 if self.is_final(action):
                     claims = self.ungrounded_claims(action["content"])
                     if claims and not reviewed:
                         # Card-CNN run 6: Jack stated results no tool had returned.
                         reviewed = True
-                        self.memory.add({"role": "user",
-                                         "content": GROUNDING_NOTE.format(claims=", ".join(claims))})
+                        self.nudge(GROUNDING_NOTE.format(claims=", ".join(claims)))
                         continue
                     if claims:
                         await self.emit(ev.Warning(turn=turn, message="Not found in this turn's tool "
@@ -322,7 +324,7 @@ class BaseAgent:
                     final_text = action["content"]
                     break
                 if not calls:
-                    self.memory.add({"role": "user", "content": NO_TOOL_CALL_NUDGE})
+                    self.nudge(NO_TOOL_CALL_NUDGE)
                     continue
                 for observation in await self.execute_tool_calls(calls, turn, steps):
                     self.memory.add(observation)
@@ -341,6 +343,10 @@ class BaseAgent:
             await self.emit(ev.Error(turn=turn, message=final_text))
         await self._finish(turn, final_text, steps, stop_reason, usage)
         return TurnResult(final_text, steps, stop_reason, usage)
+
+    def nudge(self, text: str) -> None:
+        """Add a user-role message written by the loop, not by the user (see ``memory.NUDGE``)."""
+        self.memory.add({"role": "user", "content": text, NUDGE: True})
 
     async def reply_without_model(self, user_message: str, text: str, *, via: str | None = None) -> TurnResult:
         """A complete turn with a fixed reply and no model call (e.g. a canned answer).
@@ -448,8 +454,15 @@ class BaseAgent:
         return rough
 
     async def maybe_compact(self, turn: int) -> bool:
+        """Summarize old steps when the prompt passes the threshold. True if it compacted.
+
+        A failed summary (an error, or an empty reply) changes nothing: the old messages stay,
+        a warning is emitted, and compaction isn't tried again until the next turn.
+        """
         threshold = self.settings.compact_threshold_tokens
-        if not threshold or self.estimate_prompt_tokens() < threshold:
+        if not threshold or self._compaction_failed_turn == turn:
+            return False
+        if self.estimate_prompt_tokens() < threshold:
             return False
         split = self.memory.split_for_compaction(self.settings.compaction_keep_recent_steps)
         if split is None:
@@ -461,17 +474,30 @@ class BaseAgent:
         summary_settings = self.settings.model_copy(
             update={"max_output_tokens": self.settings.compaction_max_tokens,
                     "reasoning_effort": "low"})
-        response = await self.llm.chat(request, summary_settings)
-        summary = (response.message.get("content") or "").strip()
-        if not summary:  # fallback keeps the old context retired, not lost silently
-            summary = (self.memory.working_memory or "") + "\n(Earlier steps omitted; summary unavailable.)"
+        usage, summary, error = ev.Usage(), "", None
+        try:
+            response = await self.llm.chat(request, summary_settings)
+            usage = response.usage
+            summary = (response.message.get("content") or "").strip()
+        except Exception as exc:  # noqa: BLE001 - a failed summary must not end the turn
+            error = f"{type(exc).__name__}: {exc}"
+        if not summary:
+            # Review I, finding 2: an empty summary used to retire the old messages anyway.
+            self._compaction_failed_turn = turn
+            reason = error or "the summary came back empty"
+            self.compactions.append({"turn": turn, "before": before, "after": before,
+                                     "request": request, "summary": None, "error": reason,
+                                     "usage": usage.model_dump()})
+            await self.emit(ev.Warning(turn=turn, message="Context compaction failed (" + reason +
+                                       "); kept the full history."))
+            return False
         self.memory.apply_compaction(summary, kept)
         after = rough_tokens(self.build_prompt())
         self._last_prompt_tokens = None
         self.compactions.append({"turn": turn, "before": before, "after": after,
-                                 "request": request, "summary": summary})
+                                 "request": request, "summary": summary, "usage": usage.model_dump()})
         await self.emit(ev.Compaction(turn=turn, tokens_before=before, tokens_after=after,
-                                      summary=summary))
+                                      summary=summary, usage=usage))
         return True
 
     # ---------------------------------------------------------- logging

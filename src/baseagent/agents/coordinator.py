@@ -17,6 +17,7 @@ from baseagent.agents import register_agent
 from baseagent.core.builtin_tools import calculator, current_time
 from baseagent.core.delegation import SubAgentPool, make_delegate_tool
 from baseagent.core.handoff import COORDINATOR_NAME, handoff_targets, make_handoff_tool
+from baseagent.core.memory import is_request
 
 IDENTITY_REPLY = "Woof, Jack here, I'm hunting jobs for Russell! You can ask me anything!"
 
@@ -135,8 +136,9 @@ class CoordinatorAgent(BaseAgent):
                         for m in messages for call in m.get("tool_calls") or [])
         if not delegated:
             return []
+        # Not the loop's own grounding note: it quotes the very claims being checked.
         sources = "\n".join(str(m.get("content") or "") for m in messages
-                             if m.get("role") in ("user", "tool"))
+                             if is_request(m) or m.get("role") == "tool")
         return ungrounded(text, sources)
 
     def get_tools(self):

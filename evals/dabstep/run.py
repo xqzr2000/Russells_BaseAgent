@@ -10,7 +10,8 @@ question and its guidelines as the message, and the model's usual tools. Questio
 
 Written as it goes, in ``runs/dabstep/<tag>-<split>-<time>/``:
 
-* ``run.json``       what was run: split, tag, model, settings, git commit, data revision
+* ``run.json``       what was run: split, tag, model, settings, git commit, data revision, and
+                     the conditions ``--run`` checks before continuing (evals/manifest.py)
 * ``results.jsonl``  one line per finished question: answer, summary, status, flags,
                      steps, tokens, cost, seconds
 * ``logs/<id>.<attempt>.json`` the agent's full log for each question (attempt 2 after an error)
@@ -32,10 +33,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import hashlib
 import json
 import shutil
-import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
@@ -44,7 +43,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent))
 import dabstep  # noqa: E402  (evals/dabstep/dabstep.py)
+import manifest  # noqa: E402  (evals/manifest.py: what a run ran on)
 
 ROOT = HERE.parents[1]
 RUNS = ROOT / "runs" / "dabstep"
@@ -145,33 +146,7 @@ class Runner:
 
 # ---------------------------------------------------------------- the run
 
-def _revision(repo: Path) -> str | None:
-    """``repo``'s short commit, with ``-dirty-<hash>`` when it has uncommitted changes. The
-    hash covers the diff of tracked files and the untracked files outside .gitignore, so two
-    different sets of edits on one commit are two revisions, and so is a new untracked file
-    (a helper the code imports)."""
-    def git(*args: str) -> str:
-        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
-                              check=True).stdout
-
-    try:
-        sha = git("rev-parse", "--short", "HEAD").strip()
-        if not sha:
-            return None
-        diff = git("diff", "HEAD")
-        untracked = git("ls-files", "--others", "--exclude-standard").split()
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    if not diff and not untracked:
-        return sha
-    digest = hashlib.sha256(diff.encode())
-    for name in sorted(untracked):
-        digest.update(name.encode())
-        try:
-            digest.update((repo / name).read_bytes())
-        except OSError:
-            pass
-    return f"{sha}-dirty-{digest.hexdigest()[:8]}"
+_revision = manifest.revision  # moved to evals/manifest.py, shared with the Spider runner
 
 
 def git_commit() -> str:
@@ -181,9 +156,18 @@ def git_commit() -> str:
 def skills_commit() -> str | None:
     """The commit of the knowledge/ submodule (the skills the analyst loads), if it is there,
     marked dirty the same way when its files have uncommitted changes."""
-    if not (ROOT / "knowledge" / ".git").exists():
-        return None
-    return _revision(ROOT / "knowledge")
+    return manifest.skills_revision(ROOT)
+
+
+def current_conditions(model: str, settings: dict | None = None) -> dict:
+    """What a run on this checkout runs on (see evals/manifest.py): code, skills, the data
+    files' contents, and the analyst's prompt, tools and settings."""
+    from baseagent.agents.analyst import AnalystAgent
+
+    files = dabstep.manifest(dabstep.DATA) if dabstep.DATA.exists() else {}
+    agent = asyncio.run(manifest.fingerprint_of(
+        AnalystAgent, AnalystAgent.make_settings(model=model, **(settings or {}))))
+    return manifest.conditions(ROOT, manifest.digest(files) if files else None, agent)
 
 
 def changed_since(run: dict, commit: str, skills: str | None) -> list[str]:
@@ -343,9 +327,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.run:
         run_dir = args.run if args.run.is_absolute() else ROOT / args.run
         run = json.loads((run_dir / "run.json").read_text())
-        changes = changed_since(run, git_commit(), skills_commit())
+        if "conditions" in run:
+            changes, unchecked = manifest.differences(run["conditions"], current_conditions(run["model"]))
+        else:  # a run from before evals/manifest.py: only the commits were recorded
+            changes = changed_since(run, git_commit(), skills_commit())
+            unchecked = ["data, agent prompt, tools and settings (not recorded by this run)"]
+        if unchecked:
+            print("Not checked: " + "; ".join(unchecked))
         if changes and not args.allow_changed:
-            print(f"Not continuing {run['name']}: the code changed since it started ({'; '.join(changes)}).\n"
+            print(f"Not continuing {run['name']}: what it runs on changed since it started ({'; '.join(changes)}).\n"
                   "Its answers would mix two versions. Start a new run, check out the run's commit, "
                   "or pass --allow-changed to continue anyway (the change is then recorded in run.json).")
             return 2
@@ -362,6 +352,7 @@ def main(argv: list[str] | None = None) -> int:
                "tasks": args.tasks.split(",") if args.tasks else None, "limit": args.limit,
                "commit": git_commit(), "skills_commit": skills_commit(),
                "data_revision": lock.get("revision"),
+               "conditions": current_conditions(args.model),
                "started": datetime.now().isoformat(timespec="seconds"),
                "question_seconds": QUESTION_SECONDS}
         (run_dir / "run.json").write_text(json.dumps(run, indent=2) + "\n")

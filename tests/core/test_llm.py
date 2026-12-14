@@ -262,3 +262,36 @@ async def test_routing_refuses_models_other_than_gpt6():
         await RoutingLLM().chat([], ModelSettings(model="gpt-5-mini"))
     result = await RoutingLLM().chat([{"role": "user", "content": "hi"}], ModelSettings(model="fake-echo"))
     assert "fake model" in result.message["content"]
+
+
+async def test_a_dated_snapshot_reply_keeps_reasoning_for_the_next_step(monkeypatch):
+    """Review 2026-12-14 §2.2: the API answers an alias request with a dated snapshot ID."""
+    client = OpenAIClient(api_key="k")
+    sent = []
+
+    async def create(**params):
+        sent.append(params["input"])
+        return response([REASONING, call_item("call_a", "calculator", '{"expression": "1+1"}')],
+                        model="gpt-6-luna-2026-10-01")
+
+    monkeypatch.setattr(client._client.responses, "create", create)
+    settings = ModelSettings(model="gpt-6-luna")
+    first = await client.chat([{"role": "user", "content": "1+1?"}], settings)
+    assert first.message["response_model"] == "gpt-6-luna"  # the model we asked for
+    history = [{"role": "user", "content": "1+1?"}, first.message,
+               {"role": "tool", "tool_call_id": "call_a", "content": "2"}]
+    await client.chat(history, settings)
+    assert REASONING in sent[1]
+
+
+@pytest.mark.parametrize("recorded, model, expected", [
+    ("gpt-6-luna", "gpt-6-luna", True),
+    ("gpt-6-luna-2026-10-01", "gpt-6-luna", True),  # logs written before the fix
+    ("gpt-6.2-sol", "gpt-6-luna", False),
+    ("gpt-6.2-sol", "gpt-6.2", False),  # another model whose name extends the alias
+    (None, "gpt-6-luna", False),
+])
+def test_same_model(recorded, model, expected):
+    from baseagent.core.llm import same_model
+
+    assert same_model(recorded, model) is expected

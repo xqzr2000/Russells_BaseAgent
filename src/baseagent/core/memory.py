@@ -15,6 +15,15 @@ from typing import Any
 
 MAX_OBSERVATION_CHARS = 10_000
 
+# Marks a user-role message the loop wrote itself (a nudge, a grounding note), not the user.
+# The model sees it like any user message; compaction and grounding checks skip it.
+NUDGE = "nudge"
+
+
+def is_request(message: dict[str, Any]) -> bool:
+    """A message the user actually sent."""
+    return message.get("role") == "user" and not message.get(NUDGE)
+
 COMPACTION_SYSTEM_PROMPT = """You maintain the working memory of an AI agent that uses tools while chatting with a user.
 
 You receive the agent's earlier working memory (if any) and a transcript of older
@@ -109,7 +118,8 @@ class Memory:
         """Return (old messages to summarize, messages to keep verbatim), or None.
 
         Keeps the last ``keep_recent_steps`` assistant steps with their tool
-        results, and always keeps the user's most recent message verbatim.
+        results, and always keeps the user's most recent message verbatim (the
+        last one the user sent, not a nudge the loop added after it).
         """
         blocks = self.blocks()
         assistant_positions = [i for i, b in enumerate(blocks) if b[0].get("role") == "assistant"]
@@ -118,7 +128,7 @@ class Memory:
         cut = assistant_positions[-keep_recent_steps]
         old_blocks, kept_blocks = blocks[:cut], blocks[cut:]
 
-        user_positions = [i for i, b in enumerate(blocks) if b[0].get("role") == "user"]
+        user_positions = [i for i, b in enumerate(blocks) if is_request(b[0])]
         if user_positions and user_positions[-1] < cut:
             current_request = blocks[user_positions[-1]]
             old_blocks = [b for b in old_blocks if b is not current_request]

@@ -357,3 +357,92 @@ async def test_compaction_asks_for_low_reasoning():
     summaries = [s for s in seen if not s[0]]
     assert summaries and all(effort == "low" and limit == 4000 for _, effort, limit in summaries)
     assert all(effort == "high" for has_tools, effort, _ in seen if has_tools)
+
+
+class CostedSummaries(ScriptedLLM):
+    """Summary calls cost 100 tokens, or raise when the scripted summary is an exception."""
+
+    async def chat(self, messages, settings, tools=None, on_text=None):
+        if not tools and self.summaries:
+            self.requests.append({"messages": json.loads(json.dumps(messages)), "tools": tools})
+            summary = self.summaries.pop(0)
+            if isinstance(summary, Exception):
+                raise summary
+            from baseagent.core.llm import LLMResponse, Usage
+            return LLMResponse({"role": "assistant", "content": summary},
+                               Usage(prompt_tokens=90, completion_tokens=10, total_tokens=100))
+        return await super().chat(messages, settings, tools, on_text)
+
+
+def make_costed(script, summaries, **settings):
+    llm = CostedSummaries(script, summaries)
+    events = []
+
+    async def emit(event):
+        events.append(event.model_dump())
+
+    agent = EchoAgent(llm, AgentSettings(compact_threshold_tokens=1500, compaction_keep_recent_steps=1,
+                                         **settings), emit=emit)
+    return agent, llm, events
+
+
+BIG_STEP = act(call("echo", {"text": "x" * 4000}), content="look")
+
+
+async def test_compaction_keeps_the_users_request_not_a_nudge():
+    """Review 2026-12-14 §2.4: a nudge after the request used to be kept in its place."""
+    script = [reply("")] + [BIG_STEP] * 3 + [reply("final")]  # the empty reply adds a nudge
+    agent, llm, events = make_costed(script, ["MEMORY"] * 3)
+    result = await agent.run("please echo the big text")
+    assert result.final_text == "final" and any(e["type"] == "compaction" for e in events)
+    last = llm.requests[-1]["messages"]
+    assert {"role": "user", "content": "please echo the big text"} in last  # verbatim, not summarized
+    summarized = json.dumps(next(r for r in llm.requests if not r["tools"])["messages"])
+    assert "please echo the big text" not in summarized
+
+
+async def test_compaction_tokens_count_in_the_turn_usage():
+    """Review I finding 3: summary calls were missing from the totals."""
+    agent, llm, events = make_costed([BIG_STEP] * 3 + [reply("final")], ["MEMORY"] * 3)
+    result = await agent.run("please echo")
+    steps = sum(1 for r in llm.requests if r["tools"])
+    summaries = sum(1 for r in llm.requests if not r["tools"])
+    assert summaries >= 1
+    assert result.usage.total_tokens == 15 * steps + 100 * summaries
+    assert agent.total_usage.total_tokens == result.usage.total_tokens
+    event = next(e for e in events if e["type"] == "compaction")
+    assert event["usage"]["total_tokens"] == 100
+    assert agent.compactions[0]["usage"]["total_tokens"] == 100
+
+
+@pytest.mark.parametrize("failure", ["", RuntimeError("summary service down")])
+async def test_a_failed_compaction_keeps_the_history_and_the_turn(failure):
+    """Review I finding 2: an empty summary used to retire the old steps anyway."""
+    agent, llm, events = make_costed([BIG_STEP] * 3 + [reply("final")], [failure, "never used"])
+    result = await agent.run("please echo")
+    assert result.final_text == "final" and result.stop_reason == "final"
+    assert not any(e["type"] == "compaction" for e in events)
+    assert any(e["type"] == "warning" and "compaction failed" in e["message"] for e in events)
+    assert sum(1 for r in llm.requests if not r["tools"]) == 1  # not retried in the same turn
+    assert agent.memory.working_memory is None
+    calls = [m for m in agent.memory.history if m.get("tool_calls")]
+    assert len(calls) == 3  # nothing retired
+    assert agent.compactions[0]["summary"] is None and agent.compactions[0]["error"]
+    expected = 100 if failure == "" else 0  # an empty reply still cost tokens
+    assert result.usage.total_tokens == 15 * 4 + expected
+
+
+def test_jacks_grounding_check_ignores_its_own_note():
+    """Review 2026-12-14 §2.1: the note quotes the claim, so the claim looked grounded."""
+    from baseagent.agents.coordinator import CoordinatorAgent
+    from baseagent.core.agent import GROUNDING_NOTE
+
+    jack = CoordinatorAgent(ScriptedLLM([]))
+    jack._turn_message = "how did the run go?"
+    jack.memory.add({"role": "user", "content": "how did the run go?"})
+    jack.memory.add(act(call("delegate", {"agent": "data_scientist", "task": "t"})))
+    jack.memory.add({"role": "tool", "tool_call_id": "call_0", "content": "Accuracy 90.8%"})
+    jack.memory.add({"role": "assistant", "content": "Accuracy 94.2%."})
+    jack.nudge(GROUNDING_NOTE.format(claims="94.2%"))
+    assert jack.ungrounded_claims("Accuracy 94.2%.") == ["94.2%"]
+    assert jack.ungrounded_claims("Accuracy 90.8%.") == []
