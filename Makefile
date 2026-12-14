@@ -1,4 +1,4 @@
-.PHONY: setup knowledge colab-setup colab-login colab-check dev start stop dev-log server web test typecheck check build serve clean sandbox-images test-docker eval-card dabstep-data eval-dabstep dabstep-check dabstep-scores dabstep-run dabstep-regress dabstep-traj
+.PHONY: setup knowledge colab-setup colab-login colab-check dev start stop dev-log server web test typecheck check build serve clean sandbox-images test-docker eval-card dabstep-data eval-dabstep dabstep-check dabstep-scores dabstep-run dabstep-regress dabstep-traj spider-split spider-lock spider-check
 
 setup:            ## install Python (uv) and UI (npm) dependencies
 	uv sync
@@ -69,6 +69,17 @@ dabstep-check:    ## check an answers file before submitting: make dabstep-check
 
 dabstep-scores:   ## our submission's per-task results: make dabstep-scores ORG=... AGENT=...
 	$(DABSTEP) scores --organisation "$(ORG)" --agent "$(AGENT)"
+
+SPIDER = uv run python evals/spider/spider.py
+
+spider-split:     ## Spider: the fixed dev / held-out split by database (already committed; never regenerated)
+	$(SPIDER) split
+
+spider-lock:      ## Spider: record the data's SHA-256 after unzipping the SQLite files: make spider-lock [ZIP=path/to/zip]
+	$(SPIDER) lock $(if $(ZIP),--zip $(ZIP))
+
+spider-check:     ## Spider: check the data on disk against evals/spider/data.lock.json
+	$(SPIDER) check
 
 sandbox-images:   ## build the code runner's image (needs Docker)
 	docker build -t baseagent-runner:1 docker/runner

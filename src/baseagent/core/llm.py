@@ -132,9 +132,20 @@ def to_responses_tools(tools: list[dict[str, Any]] | None) -> list[dict[str, Any
     return converted
 
 
+def same_model(recorded: str | None, model: str) -> bool:
+    """Whether reasoning written by ``recorded`` can be replayed to ``model``.
+
+    The API answers with a dated snapshot ID (``gpt-6-luna-2026-10-01``) for an alias request
+    (``gpt-6-luna``), so an exact match alone would strip the reasoning on every step.
+    """
+    if not recorded:
+        return False
+    return recorded == model or re.fullmatch(re.escape(model) + r"-\d{4}-\d{2}-\d{2}", recorded) is not None
+
+
 def _replay_items(message: dict[str, Any], model: str) -> list[dict[str, Any]]:
     items = list(message["response_items"])
-    if message.get("response_model") != model:
+    if not same_model(message.get("response_model"), model):
         # Encrypted reasoning only makes sense to the model that wrote it.
         items = [i for i in items if i.get("type") != "reasoning"]
     if all(i.get("type") == "reasoning" for i in items):
@@ -264,6 +275,9 @@ class OpenAIClient:
                     result = await self._stream(params, on_text)
                 else:
                     result = from_response(await self._client.responses.create(**params))
+                if "response_model" in result.message:
+                    # Record the model we asked for: the reply names a dated snapshot.
+                    result.message["response_model"] = settings.model
                 result.warnings = warnings
                 return result
             except BadRequestError as exc:

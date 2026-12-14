@@ -115,6 +115,7 @@ class Compaction(_Event):
     tokens_before: int
     tokens_after: int
     summary: str
+    usage: Usage = Usage()  # the summary call's own tokens (also counted in the turn's usage)
 
 
 class Board(_Event):
