@@ -49,6 +49,9 @@ QUESTIONS = f"{LITE}/spider2-lite.jsonl"
 DATABASES = f"{LITE}/resource/databases/spider2-localdb"
 SCHEMA_DOCS = f"{LITE}/resource/databases/sqlite"
 DOCUMENTS = f"{LITE}/resource/documents"
+# Scoring only: never linked or named anywhere the agent can reach.
+GOLD = f"{LITE}/evaluation_suite/gold"
+EVALUATOR = f"{LITE}/evaluation_suite/evaluate.py"
 
 SPLIT = HERE / "split.json"
 LOCK = HERE / "data.lock.json"
@@ -143,6 +146,22 @@ def missing_databases(spider2: Path, examples: list[dict]) -> list[str]:
     return sorted({e["db"] for e in examples if key(e["db"]) not in have})
 
 
+def database_paths(spider2: Path = SPIDER2) -> dict[str, Path]:
+    """Each database's .sqlite file, by ``key`` of its name."""
+    return {key(p.stem): p for p in sorted((spider2 / DATABASES).glob("*.sqlite"))}
+
+
+def schema_dirs(spider2: Path = SPIDER2) -> dict[str, Path]:
+    """Each database's folder of schema docs (one JSON file per table), by ``key``."""
+    docs = spider2 / SCHEMA_DOCS
+    return {key(p.name): p for p in sorted(docs.iterdir()) if p.is_dir()} if docs.is_dir() else {}
+
+
+def knowledge_text(name: str, spider2: Path = SPIDER2) -> str:
+    """An external-knowledge document, given with its question as the benchmark does."""
+    return (spider2 / DOCUMENTS / name).read_text(encoding="utf-8")
+
+
 def compare(expected: dict[str, str], actual: dict[str, str]) -> list[str]:
     problems = [f"missing: {path}" for path in sorted(set(expected) - set(actual))]
     problems += [f"not in the lock: {path}" for path in sorted(set(actual) - set(expected))]
@@ -209,17 +228,25 @@ def cmd_lock(zip_path: Path | None) -> int:
     return 0
 
 
+def verify(spider2: Path | None = None, lock_path: Path | None = None) -> list[str]:
+    """What differs between the files on disk and the lock (empty: the data matches)."""
+    spider2, lock_path = spider2 or SPIDER2, lock_path or LOCK
+    if not lock_path.exists():
+        return ["no lock yet: run `make spider-lock` first"]
+    lock = json.loads(lock_path.read_text())
+    actual = file_hashes(spider2, locked_files(spider2, load_examples(spider2)))
+    problems = compare(lock["files"], actual)
+    commit = spider2_commit(spider2)
+    if lock.get("commit") and commit != lock["commit"]:
+        problems.append(f"Spider2 commit {lock['commit']} -> {commit}")
+    return problems
+
+
 def cmd_check() -> int:
     if not LOCK.exists():
         print("No lock yet: run `make spider-lock` first.")
         return 1
-    lock = json.loads(LOCK.read_text())
-    examples = load_examples()
-    actual = file_hashes(SPIDER2, locked_files(SPIDER2, examples))
-    problems = compare(lock["files"], actual)
-    commit = spider2_commit(SPIDER2)
-    if lock.get("commit") and commit != lock["commit"]:
-        problems.append(f"Spider2 commit {lock['commit']} -> {commit}")
+    problems = verify()
     for problem in problems:
         print(problem)
     print("Data matches the lock." if not problems else f"{len(problems)} problem(s).")

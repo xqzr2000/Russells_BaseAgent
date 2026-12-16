@@ -40,5 +40,33 @@ random order (seed 20261214) join **dev** while dev has at most 45 questions; th
 - Reported as "Spider 2.0-Lite, SQLite subset (135), local official evaluator". No leaderboard
   submission.
 
-Coming next: the runner (`run.py`) with `describe_table`, `run_sql` and `submit_sql`, on
-`evals/manifest.py` like the DABStep runner.
+## Running
+
+```bash
+make spider-run SPLIT=dev TAG=v1                  # 45 dev questions, then scored
+make spider-run SPLIT=held_out TAG=v1             # 90 held-out questions (totals only)
+make spider-run RUN=runs/spider/<folder>          # continue a stopped run, or score it again
+```
+
+`run.py` gives each question a fresh data analyst with the SQL tool set (`describe_table`,
+`run_sql`, `submit_sql`; see [the analyst](../../docs/agents/analyst.md)) on its database, and
+the knowledge skills off. The message is the question plus its external-knowledge document.
+Settings as for DABStep: GPT-6 Luna, 30 steps, 10 minutes per question, 3 at a time, a $5 spend
+cap; a query is stopped after 30 s and the agent sees at most 200 rows of a result.
+
+A run refuses to start when the data differs from `data.lock.json` (`--unlocked` to try the
+runner before the lock exists; recorded in `run.json`, not for measured runs), and a stopped
+run refuses to continue when the code, skills, data or the agent's prompt, tools or settings
+changed (`evals/manifest.py`).
+
+In `runs/spider/<tag>-<split>-<time>/`: `run.json`, `results.jsonl` (per question: SQL,
+summary, rows, flags, refusals, steps, cost), `logs/`, `sql/<id>.sql`, `exec_result/<id>.csv`,
+`scores.jsonl` and `summary.json`.
+
+**Scoring** is Spider2's own `evaluation_suite/evaluate.py`, in `--mode exec_result`: the runner
+runs each submitted query again for its full result (the way the evaluator reads a query,
+`pd.read_sql_query`) and the evaluator compares the CSVs with the gold tables. Not `--mode sql`,
+because that mode looks for the databases in `resource/databases/` while the README puts them
+in `spider2-localdb/`. The evaluator imports BigQuery at the top, which the SQLite part never
+uses; the runner gives it a stub module so the BaseAgent environment needs no Google packages.
+A question without an answer has no CSV and scores 0.

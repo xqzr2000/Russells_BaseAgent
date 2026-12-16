@@ -1,4 +1,4 @@
-.PHONY: setup knowledge colab-setup colab-login colab-check dev start stop dev-log server web test typecheck check build serve clean sandbox-images test-docker eval-card dabstep-data eval-dabstep dabstep-check dabstep-scores dabstep-run dabstep-regress dabstep-traj spider-split spider-lock spider-check
+.PHONY: setup knowledge colab-setup colab-login colab-check dev start stop dev-log server web test typecheck check build serve clean sandbox-images test-docker eval-card dabstep-data eval-dabstep dabstep-check dabstep-scores dabstep-run dabstep-regress dabstep-traj spider-split spider-lock spider-check spider-run
 
 setup:            ## install Python (uv) and UI (npm) dependencies
 	uv sync
@@ -80,6 +80,9 @@ spider-lock:      ## Spider: record the data's SHA-256 after unzipping the SQLit
 
 spider-check:     ## Spider: check the data on disk against evals/spider/data.lock.json
 	$(SPIDER) check
+
+spider-run:       ## run the analyst (SQL tools) over Spider and score it: SPLIT=dev|held_out TAG=v1 [TASKS=local001,... CAP=5 WORKERS=3] or RUN=<folder> to continue
+	uv run python evals/spider/run.py $(if $(RUN),--run $(RUN),--split $(or $(SPLIT),dev) --tag $(or $(TAG),v1) $(if $(TASKS),--tasks $(TASKS))) $(if $(CAP),--cap $(CAP)) $(if $(WORKERS),--workers $(WORKERS))
 
 sandbox-images:   ## build the code runner's image (needs Docker)
 	docker build -t baseagent-runner:1 docker/runner
