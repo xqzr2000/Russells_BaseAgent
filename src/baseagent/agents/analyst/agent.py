@@ -6,7 +6,16 @@ question's guidelines ask for, plus a short summary of how it got there. It is b
 benchmark questions (DABStep first) and runs unattended, so it is lean on tokens: a Python
 session that isn't recorded as a notebook, documents read in pages, and outputs kept short.
 
-Tools: ``read_file``, ``run_python`` and ``submit_answer``. The Python session starts with
+Two tool sets, chosen by the ``tools`` setting (``AnalystSettings``):
+
+* ``"python"`` (default; DABStep): ``read_file``, ``run_python`` and ``submit_answer``.
+* ``"sql"`` (Spider): ``describe_table``, ``run_sql`` and ``submit_sql`` on one read-only
+  SQLite database attached with ``use_database`` (``sql.py``). No Python and no file access.
+
+One agent for both, not two: real questions mix SQL and pandas, and the harness around
+them (checked submissions, refusals, summaries, run logs) is the same. Decided 2026-12-15.
+
+The Python session starts with
 pandas, numpy, json and the rule-table helpers of ``baseagent.datatools.rule_tables``. ``submit_answer`` ends the turn
 with the answer exactly as given, after two checks:
 
@@ -27,7 +36,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from baseagent.agents import register_agent
 from baseagent.agents.analyst.answer_format import (
@@ -37,8 +46,9 @@ from baseagent.agents.analyst.answer_format import (
     missing_evidence,
     rule_for,
 )
+from baseagent.agents.analyst.sql import SQL_TOOLS, VIEW_ROWS, Database
 from baseagent.agents.data_science.kernel import KernelSandbox
-from baseagent.core.agent import BaseAgent, TurnResult
+from baseagent.core.agent import AgentSettings, BaseAgent, TurnResult
 from baseagent.core.memory import truncate
 from baseagent.core.tools import ToolContext, ToolError, ToolResult, tool
 from baseagent.core.workspace import Workspace
@@ -123,6 +133,52 @@ asks you to confirm it once.
 checks this, and the format, and explains any problem.
 - When cells don't depend on each other, you may call run_python several times in one \
 response."""
+
+
+SQL_PROMPT = """\
+You are a data analyst. You answer one question about a SQLite database with one SQL query \
+whose result is the answer.
+
+Environment
+- Database: {database}, read-only. Tables ({count}): {tables}
+- Tools: describe_table (a table's columns, their descriptions and sample rows), run_sql \
+(one read-only SQLite query; you see the first {view_rows} rows and the row count) and \
+submit_sql (your final query: it is run, and its output table is the answer).
+- The question may come with an external knowledge document: definitions and formulas to \
+use. Where it defines a term, its definition overrides what a column name suggests.
+
+How to work
+1. Read the question and list what it asks for: the output columns, and every condition \
+(who, which period, which category or type, which ranking or limit).
+2. Describe the tables that might hold them before querying, and follow the keys between \
+them: a column's description and the sample rows say more than its name.
+3. Look before you filter: query the distinct values of the columns you filter on, so your \
+conditions match the data's real spelling, coding and date format.
+4. Build the query step by step with run_sql and check each step: row counts before and \
+after each join (a join on a non-unique key multiplies rows) and filter, and a second way \
+to a number when one is cheap.
+5. Call submit_sql with the final query and a summary of one to three sentences: which \
+tables, joins, filters and definitions gave the answer.
+
+Answering
+- The submitted query's output is the answer: its rows and columns are what the question \
+asks for, nothing else (no explanatory columns, no extra rows).
+- Don't round unless the question asks for it.
+- SQLite: integer / integer is integer division (use 1.0 * a / b); dates are usually text, \
+so check their format before comparing them (strftime, date); window functions work for \
+rankings and running totals.
+- When calls don't depend on each other, you may call describe_table or run_sql several \
+times in one response."""
+
+NO_DATABASE = "(none attached)"
+
+
+class AnalystSettings(AgentSettings):
+    """The analyst's settings: the agent's own plus which tool set it gets, and whether it
+    loads the knowledge skills (off for a baseline that measures the harness alone)."""
+
+    tools: Literal["python", "sql"] = "python"
+    use_skills: bool = True
 
 
 def guidelines_in(message: str) -> str | None:
@@ -291,11 +347,31 @@ class AnalystAgent(BaseAgent):
     default_settings = {"max_steps": 30, "tool_timeout": 120, "compact_threshold_tokens": 60_000,
                         "max_output_tokens": 16_000}
 
+    @classmethod
+    def make_settings(cls, **overrides: Any) -> AnalystSettings:
+        return AnalystSettings(**{**cls.default_settings, **overrides})
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
+        if not isinstance(self.settings, AnalystSettings):  # plain AgentSettings from a caller
+            self.settings = AnalystSettings(**self.settings.model_dump())
+        if not self.settings.use_skills:
+            self.optional_skills_dirs = ()  # read by ensure_ready
         self.kernel = KernelSandbox()
         self.datasets: dict[str, list[str]] = {}  # linked dataset -> its file names
         self.dataset_roots: set[Path] = set()  # the real folders those links point into
+        self.database: Database | None = None  # the "sql" tool set's database
+
+    @property
+    def sql_mode(self) -> bool:
+        return self.settings.tools == "sql"
+
+    def use_database(self, database: Database) -> None:
+        """Attach the database the "sql" tools query. Call before the first turn: its table
+        list is part of the system prompt."""
+        if not database.path.is_file():
+            raise FileNotFoundError(database.path)
+        self.database = database
 
     # ------------------------------------------------------------ resources
 
@@ -303,6 +379,8 @@ class AnalystAgent(BaseAgent):
         if self.workspace is None:  # running outside the server (scripts, tests)
             self.workspace = Workspace(ROOT / "workspace" / self.session_id)
         self.workspace.ensure()
+        if self.sql_mode:  # no file tools: nothing to link
+            return
         self.datasets = link_datasets(self.workspace, ROOT / "data")
         self.dataset_roots = {(ROOT / "data" / DATASETS[name]).resolve() for name in self.datasets}
 
@@ -319,6 +397,12 @@ class AnalystAgent(BaseAgent):
     # ------------------------------------------------------------ prompt and turn
 
     def system_prompt(self) -> str:
+        if self.sql_mode:
+            if self.database is None:
+                return SQL_PROMPT.format(database=NO_DATABASE, count=0, tables="", view_rows=VIEW_ROWS)
+            tables = self.database.tables()
+            return SQL_PROMPT.format(database=self.database.name, count=len(tables),
+                                     tables=", ".join(tables), view_rows=VIEW_ROWS)
         if self.datasets:
             lines = ["- Datasets (read-only):"]
             for name, files in self.datasets.items():
@@ -329,20 +413,26 @@ class AnalystAgent(BaseAgent):
         return SYSTEM_PROMPT.format(datasets=datasets, na=NOT_APPLICABLE)
 
     def get_tools(self):
+        if self.sql_mode:
+            return list(SQL_TOOLS)
         return [read_file, run_python, submit_answer]
 
     async def run(self, user_message: str, via: str | None = None) -> TurnResult:
         guidelines = guidelines_in(user_message)
         # Per-question state: the previous question's evidence and refusals don't carry over.
-        for key in ("outputs", "code", "refusals", "submission", "restarts"):
+        for key in ("outputs", "code", "refusals", "submission", "restarts", "queries",
+                    "described", "sql_errors"):
             self.state.pop(key, None)
         self.state["guidelines"] = guidelines
         self.state["rule"] = rule_for(guidelines)
         return await super().run(user_message, via)
 
     def is_final(self, message: dict[str, Any]) -> bool:
-        """With guidelines, only submit_answer ends the turn; a plain reply gets a nudge."""
+        """With guidelines, only submit_answer ends the turn, and with a database only
+        submit_sql: a plain reply gets a nudge."""
         if message.get("tool_calls"):
+            return False
+        if self.sql_mode and self.database is not None:
             return False
         return not self.state.get("guidelines")
 

@@ -46,26 +46,14 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 import dabstep  # noqa: E402  (evals/dabstep/dabstep.py)
 import manifest  # noqa: E402  (evals/manifest.py: what a run ran on)
+from pricing import PRICES, cost_of  # noqa: E402,F401  (evals/pricing.py, shared with Spider)
 
 ROOT = HERE.parents[1]
 RUNS = ROOT / "runs" / "dabstep"
 
-# USD per 1M tokens: (input, cached input, output). Output includes reasoning tokens.
-# GPT-6 Luna: OpenAI's list price as reported Sep-Nov 2026 (developers.openai.com pricing page).
-# Add a model here, with its prices, before running it.
-PRICES = {"gpt-6-luna": (0.10, 0.01, 0.50)}
-
 QUESTION_SECONDS = 600  # a question's time limit, all steps included
 WORKERS = 3
 CAP_USD = 5.0
-
-
-def cost_of(usage: dict, model: str) -> float:
-    """USD for one question's usage. ``prompt_tokens`` includes the cached ones."""
-    price_in, price_cached, price_out = PRICES[model]
-    cached = usage.get("cached_tokens", 0)
-    fresh = max(0, usage.get("prompt_tokens", 0) - cached)
-    return (fresh * price_in + cached * price_cached + usage.get("completion_tokens", 0) * price_out) / 1e6
 
 
 def rel(path: Path) -> str:

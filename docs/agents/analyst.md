@@ -7,7 +7,14 @@ tokens. It doesn't record a notebook. The data scientist does notebooks; the ana
 does answers.
 
 Code: [`src/baseagent/agents/analyst/`](../../src/baseagent/agents/analyst/).
-Tests: [`tests/agents/test_analyst.py`](../../tests/agents/test_analyst.py).
+Tests: [`tests/agents/test_analyst.py`](../../tests/agents/test_analyst.py),
+[`tests/agents/test_analyst_sql.py`](../../tests/agents/test_analyst_sql.py).
+
+It has two tool sets, picked by the `tools` setting: `"python"` (the default, used for
+DABStep) and `"sql"` (Spider: one read-only SQLite database, no Python, no files). One agent
+rather than a pandas agent and a SQL agent: real questions mix the two, and the harness around
+them (checked submissions, refusals, summaries, run logs) is the same. Modelling, inference and
+notebooks stay with the data scientist.
 
 ## Try it
 
@@ -31,6 +38,24 @@ filters used.
 | `run_python` | Runs code in a persistent Python session (pandas, numpy); the model sees at most 6,000 characters of output |
 | `invoke_skill` | Loads a skill: a short method document for one kind of problem (`rule-table-matching`, `metric-definitions`) |
 | `submit_answer` | The answer and a summary; ends the question |
+
+With `tools="sql"`:
+
+| Tool | What it does |
+| --- | --- |
+| `describe_table` | A table's columns (type, description), foreign keys and three sample rows, from the benchmark's schema files when it has them |
+| `run_sql` | One read-only query; the model sees the first 200 rows and the total row count. Stopped after 30 s |
+| `submit_sql` | The final query and a summary; the query's output table is the answer |
+
+The system prompt lists the database's tables by name only, so the agent decides which to
+describe (searching the schema comes later, as its own A/B test). The connection can only
+read: the file opens read-only, and ATTACH, writes and setting PRAGMAs are refused, so no
+other database file (a held-out one) is reachable.
+
+`submit_sql` runs the query and refuses it every time it fails (a failing query can't be the
+answer), and once when it returns no rows or more than 1,000. Submitting the same query again
+is accepted and flagged. The knowledge skills can be switched off with `use_skills=False`, as
+the Spider baseline does.
 
 ## Rule-table helpers
 
