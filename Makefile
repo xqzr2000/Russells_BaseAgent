@@ -1,4 +1,4 @@
-.PHONY: setup knowledge colab-setup colab-login colab-check dev start stop dev-log server web test typecheck check build serve clean sandbox-images test-docker eval-card dabstep-data eval-dabstep dabstep-check dabstep-scores dabstep-run dabstep-regress dabstep-traj spider-split spider-lock spider-check spider-run
+.PHONY: setup knowledge colab-setup colab-login colab-check dev start stop dev-log server web test typecheck check build serve clean sandbox-images test-docker eval-card dabstep-data eval-dabstep dabstep-check dabstep-scores dabstep-run dabstep-regress dabstep-traj spider-split spider-lock spider-check spider-run spider-traj spider-compare spider-bundle spider-round
 
 setup:            ## install Python (uv) and UI (npm) dependencies
 	uv sync
@@ -81,8 +81,25 @@ spider-lock:      ## Spider: record the data's SHA-256 after unzipping the SQLit
 spider-check:     ## Spider: check the data on disk against evals/spider/data.lock.json
 	$(SPIDER) check
 
-spider-run:       ## run the analyst (SQL tools) over Spider and score it: SPLIT=dev|held_out TAG=v1 [TASKS=local001,... CAP=5 WORKERS=3] or RUN=<folder> to continue
-	uv run python evals/spider/run.py $(if $(RUN),--run $(RUN),--split $(or $(SPLIT),dev) --tag $(or $(TAG),v1) $(if $(TASKS),--tasks $(TASKS))) $(if $(CAP),--cap $(CAP)) $(if $(WORKERS),--workers $(WORKERS))
+spider-run:       ## run the analyst (SQL tools) over Spider and score it: SPLIT=dev|held_out TAG=v1 [MODEL=gpt-6.2-sol TASKS=local001,... CAP=5 WORKERS=3] or RUN=<folder> to continue
+	uv run python evals/spider/run.py $(if $(RUN),--run $(RUN),--split $(or $(SPLIT),dev) --tag $(or $(TAG),v1) $(if $(MODEL),--model $(MODEL)) $(if $(TASKS),--tasks $(TASKS))) $(if $(CAP),--cap $(CAP)) $(if $(WORKERS),--workers $(WORKERS))
+
+spider-round:     ## a dev round: checks, 4 dev runs (TAG=v2 -> v2a..v2d), report, bundle pushed for review [MODEL=... PUSH=0]
+	@test -n "$(TAG)" || { echo "Give the round: make spider-round TAG=v2"; exit 2; }
+	uv run python evals/spider/rounds.py check
+	@for r in a b c d; do \
+	  $(MAKE) --no-print-directory spider-run SPLIT=dev TAG=$(TAG)$$r $(if $(MODEL),MODEL=$(MODEL)) || exit 1; \
+	done
+	$(MAKE) --no-print-directory spider-bundle TAG=$(TAG) $(if $(PUSH),PUSH=$(PUSH))
+
+spider-traj:      ## a round's trajectory report (dev only): ROUND=v1 or RUNS="runs/spider/<a> runs/spider/<b>" [OUT=file.md]
+	uv run python evals/spider/trajectories.py $(if $(ROUND),--round $(ROUND),$(RUNS)) --out $(or $(OUT),runs/spider/trajectories-$(or $(ROUND),runs).md)
+
+spider-compare:   ## round against round, question by question, with the noise threshold: A=v1 B=v2
+	uv run python evals/spider/rounds.py compare $(A) $(B)
+
+spider-bundle:    ## copy a round into ../jack-knows-it-all (eval-runs/spider/<TAG>) on a branch and push it: TAG=v1 [REPO=... PUSH=0]
+	uv run python evals/spider/rounds.py bundle $(TAG) $(if $(REPO),--repo $(REPO)) $(if $(filter 0,$(PUSH)),--no-push)
 
 sandbox-images:   ## build the code runner's image (needs Docker)
 	docker build -t baseagent-runner:1 docker/runner
