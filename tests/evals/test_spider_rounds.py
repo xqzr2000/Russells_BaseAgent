@@ -36,8 +36,9 @@ def spider2(tmp_path: Path) -> Path:
         for i, db in QUESTIONS.items()))
     gold = base / spider.GOLD
     (gold / "exec_result").mkdir(parents=True)
+    rules = {"local001": [1], "local002": [[1], [0]], "local003": [], "local004": [1]}  # real shapes
     (gold / "spider2lite_eval.jsonl").write_text("".join(
-        json.dumps({"instance_id": i, "condition_cols": [1], "ignore_order": True}) + "\n" for i in DEV))
+        json.dumps({"instance_id": i, "condition_cols": rules[i], "ignore_order": True}) + "\n" for i in DEV))
     (gold / "exec_result" / "local001.csv").write_text("name,n\nAnn,3\n")
     (gold / "exec_result" / "local002_a.csv").write_text("name,n\nAnn,7\n")
     (gold / "exec_result" / "local002_b.csv").write_text("name,n\nAnn,7.0\n")
@@ -140,6 +141,11 @@ def test_report_puts_steady_misses_first_with_gold_and_ours(runs: Path, spider2:
     assert "external knowledge: defs.md" in text
     assert "`local002_a.csv`" in text and "`local002_b.csv`" in text  # every accepted gold variant
     assert "| name | **n** |" in text  # the evaluator's columns in bold
+    local002 = text.split("### local002")[1]
+    assert "`local002_a.csv`: 1 rows × 2 columns, checks columns [1]" in local002  # one list per gold table
+    assert "`local002_b.csv`: 1 rows × 2 columns, checks columns [0]" in local002
+    assert "| **name** | n |" in local002
+    assert "checks all columns" in text.split("### local003")[1].split("###")[0]
     assert "SELECT name, n FROM t /* local003 */" in text
     assert "Refused: Answer not accepted yet" in text
     assert "never be shown" not in text  # gold SQL is never read
@@ -249,3 +255,22 @@ def test_check_finds_a_dirty_tree(tmp_path: Path, monkeypatch) -> None:
 def test_sol_is_priced() -> None:
     usage = {"prompt_tokens": 1_000_000, "cached_tokens": 500_000, "completion_tokens": 100_000}
     assert pricing.cost_of(usage, "gpt-6.2-sol") == pytest.approx(0.5 * 2.00 + 0.5 * 0.10 + 0.1 * 10.00)
+
+
+def test_condition_cols_read_like_the_evaluator() -> None:
+    assert traj.condition_cols({"condition_cols": [0, 2]}, 1, 3) == {0, 2}  # flat: every gold table
+    assert traj.condition_cols({"condition_cols": [[1], [0], [0]]}, 0, 3) == {1}
+    assert traj.condition_cols({"condition_cols": [[1], [0], [0]]}, 2, 3) == {0}
+    for empty in (None, [], [[]], [None]):
+        assert traj.condition_cols({"condition_cols": empty}, 0, 1) == set()
+    assert traj.condition_cols({}, 0, 1) == set()
+
+
+def test_a_failed_bundle_leaves_no_files(runs: Path, spider2: Path, skills_repo: Path, monkeypatch) -> None:
+    def broken(*args, **kwargs):
+        raise TypeError("boom")
+    monkeypatch.setattr(traj, "report", broken)
+    with pytest.raises(TypeError):
+        rounds.bundle("v1", skills_repo, push=False, spider2=spider2)
+    assert git("status", "--porcelain", cwd=skills_repo) == ""
+    assert git("rev-parse", "--abbrev-ref", "HEAD", cwd=skills_repo).strip() == "main"

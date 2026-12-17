@@ -241,7 +241,11 @@ def bundle(name: str, repo: Path, push: bool = True, runs_root: Path | None = No
         dest = repo / BUNDLE_DIR / name
         if dest.exists():
             shutil.rmtree(dest)  # a re-bundle of the same round replaces it on this branch
-        left_out = write_bundle(name, runs, dest, spider2 or spider.SPIDER2)
+        try:
+            left_out = write_bundle(name, runs, dest, spider2 or spider.SPIDER2)
+        except BaseException:
+            shutil.rmtree(dest, ignore_errors=True)  # no half-written bundle left in the clone
+            raise
         git("add", BUNDLE_DIR, cwd=repo)
         scores = ", ".join(str(r.score) for r in runs)
         message = f"Spider round {name}: {len(runs)} dev runs (scores {scores})"
