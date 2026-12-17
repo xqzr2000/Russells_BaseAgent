@@ -285,7 +285,9 @@ async def test_profile_column_tool_resolves_names_and_lists_columns(tmp_path, lo
 def test_the_prompt_asks_for_the_columns_a_checker_needs():
     assert "no explanatory columns" not in SQL_PROMPT  # v1's line: the agent dropped checked columns
     for part in ("a column naming each entity", "a column for every value the question asks for",
-                 "the number behind any ranking, label", "grouped by exactly the keys", "profile_column"):
+                 "the number behind any ranking, label", "grouped by exactly the keys", "profile_column",
+                 "answered by its last step",  # v3: local055 returned one row per customer
+                 "Repeated records count as they are"):  # v3: local040 / local358 deduplicated rows
         assert part in SQL_PROMPT
 
 
