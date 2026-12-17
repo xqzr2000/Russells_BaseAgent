@@ -143,8 +143,22 @@ def gold_rules(spider2: Path) -> dict[str, dict]:
     return {r["instance_id"]: r for r in rows}
 
 
+def condition_cols(rule: dict, k: int, variants: int) -> set[int]:
+    """The gold columns the evaluator compares for gold table ``k`` of ``variants``, read the way
+    Spider2's evaluate.py reads ``condition_cols``: empty means all columns; a list of lists
+    has one list per gold table (``local002``: ``[[1], [0], [0]]``); a flat list applies to
+    every gold table."""
+    cols = rule.get("condition_cols")
+    if cols in (None, [], [[]], [None]):
+        return set()
+    if all(isinstance(c, list) for c in cols):
+        return set(cols[k]) if k < len(cols) and cols[k] else set()
+    return {c for c in cols if isinstance(c, int)}
+
+
 def read_table(path: Path) -> tuple[list[str], list[list[str]]]:
-    with path.open(newline="", encoding="utf-8") as handle:
+    csv.field_size_limit(sys.maxsize)
+    with path.open(newline="", encoding="utf-8", errors="replace") as handle:
         rows = list(csv.reader(handle))
     return (rows[0], rows[1:]) if rows else ([], [])
 
@@ -242,15 +256,17 @@ def question_section(iid: str, runs: list[Run], rate: int, example: dict, rule: 
         head += f" · external knowledge: {knowledge}"
     out = [head, "",
            "> " + " ".join(str(example.get("question", "")).split()), ""]
-    cols = set(rule.get("condition_cols") or [])
-    out.append(f"**Gold** (evaluator checks columns {sorted(cols) or 'all'}, shown bold; "
-               f"ignore_order {rule.get('ignore_order', '?')}):")
+    out.append(f"**Gold** (the evaluator checks the bold columns: each must match some column of ours, "
+               f"by values, not by name; ignore_order {rule.get('ignore_order', '?')}; "
+               "any one gold table matching is right):")
     tables = gold_tables(iid, spider2)
     if not tables:
         out += ["", "(no gold table found)"]
-    for path in tables:
+    for k, path in enumerate(tables):
         columns, rows = read_table(path)
-        out += ["", f"`{path.name}`: {len(rows)} rows × {len(columns)} columns", ""]
+        cols = condition_cols(rule, k, len(tables))
+        checked = f"checks columns {sorted(cols)}" if cols else "checks all columns"
+        out += ["", f"`{path.name}`: {len(rows)} rows × {len(columns)} columns, {checked}", ""]
         out += table_md(columns, rows, cols)
     for r in runs:
         res = r.results.get(iid, {})
