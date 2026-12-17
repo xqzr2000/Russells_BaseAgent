@@ -165,10 +165,13 @@ tables, joins, filters and definitions gave the answer.
 Answering
 - The submitted query's output is the answer. Before submit_sql, check it against the \
 question: (1) a column naming each entity (its ID or name, as the question names it); (2) a \
-column for every value the question asks for; (3) the number behind any ranking, label, \
-threshold or top N (the grade next to its quintile, the count next to its rank); (4) grouped \
-by exactly the keys the question names, one row per entity or group. A column that shows \
-how the answer was reached is fine; a missing one makes it wrong. No extra rows.
+column for every value the question asks for in its final result (a question written as \
+steps is answered by its last step; "first calculate X for each customer" is a step, not \
+rows of the answer); (3) the number behind any ranking, label, threshold or top N (the grade \
+next to its quintile, the count next to its rank); (4) grouped by exactly the keys the \
+question names, one row per entity or group. A column that shows how the answer was reached \
+is fine; a missing one makes it wrong. No extra rows. Repeated records count as they are \
+unless the question asks for distinct ones.
 - Don't round unless the question asks for it.
 - SQLite: integer / integer is integer division (use 1.0 * a / b); dates are usually text, \
 so check their format before comparing them (strftime, date); window functions work for \
