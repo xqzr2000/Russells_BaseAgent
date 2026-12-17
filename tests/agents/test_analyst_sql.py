@@ -1,4 +1,4 @@
-"""The analyst's "sql" tool set: the read-only connection, the three tools, the refusal rules
+"""The analyst's "sql" tool set: the read-only connection, the four tools, the refusal rules
 and the agent loop on a small SQLite database. Offline: the model is scripted."""
 
 from __future__ import annotations
@@ -11,9 +11,10 @@ import pytest
 from baseagent import ScriptedLLM
 from baseagent.agents.analyst import agent as analyst_module
 from baseagent.agents.analyst import sql as sql_module
-from baseagent.agents.analyst.agent import SYSTEM_PROMPT, AnalystAgent, AnalystSettings
+from baseagent.agents.analyst.agent import SQL_PROMPT, SYSTEM_PROMPT, AnalystAgent, AnalystSettings
 from baseagent.agents.analyst.answer_format import NOT_APPLICABLE
-from baseagent.agents.analyst.sql import Database, format_result, result_frame, run_query
+from baseagent.agents.analyst.sql import (Database, format_result, near_duplicates, profile, result_frame,
+                                          run_query, spelling_key, uses_current_date, value_shape)
 from baseagent.core.agent import AgentSettings
 from baseagent.core.tools import ToolContext, ToolError
 from baseagent.core.workspace import Workspace
@@ -181,6 +182,131 @@ async def test_submit_needs_a_summary(tmp_path, db_path):
         await submit(sql_agent(tmp_path, db_path), "SELECT 1", summary="done")
 
 
+# ---------------------------------------------------------------- the "now" guard (v2)
+
+@pytest.mark.parametrize("sql", [
+    "SELECT strftime('%Y', 'now') - strftime('%Y', birth) FROM t",  # local358 v1c
+    "SELECT date('now')", "SELECT julianday(\"now\")", "SELECT CURRENT_DATE", "select current_timestamp",
+    "SELECT date()", "SELECT julianday( )", "SELECT strftime('%Y')",
+])
+def test_queries_that_read_the_current_date(sql):
+    assert uses_current_date(sql)
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT strftime('%Y', birth_date) FROM t", "SELECT date(order_date, '+1 day') FROM t",
+    "SELECT julianday(MAX(stamp)) - julianday(MIN(stamp)) FROM t", "SELECT known_now FROM t",
+    "SELECT 1 -- not 'now'", "SELECT 1 /* CURRENT_DATE */", "SELECT nowhere FROM t",
+])
+def test_queries_on_the_datas_own_dates_pass(sql):
+    assert not uses_current_date(sql)
+
+
+async def test_the_current_date_is_refused_once_then_flagged(tmp_path, db_path):
+    agent = sql_agent(tmp_path, db_path)
+    query = "SELECT Name, CAST(strftime('%Y', 'now') AS INTEGER) - 1990 AS age FROM customers"
+    with pytest.raises(ToolError, match="real current date"):
+        await submit(agent, query)
+    await submit(agent, query)
+    assert agent.state["submission"]["flags"] == ["uses the current date"]
+
+
+async def test_one_refusal_per_question_in_all(tmp_path, db_path):
+    agent = sql_agent(tmp_path, db_path)
+    query = "SELECT Name FROM customers WHERE Country = 'FR' AND date('now') > '2000-01-01'"
+    with pytest.raises(ToolError) as refused:
+        await submit(agent, query)
+    assert "no rows" in str(refused.value) and "current date" in str(refused.value)  # both reasons at once
+    await submit(agent, query)
+    assert agent.state["submission"]["flags"] == ["empty result", "uses the current date"]
+
+
+# ---------------------------------------------------------------- profile_column (v2)
+
+@pytest.fixture
+def log_db(tmp_path):
+    """Spellings of one page (local330) and years with a prefix (local097)."""
+    path = tmp_path / "log.sqlite"
+    conn = sqlite3.connect(path)
+    conn.executescript("""
+        CREATE TABLE activity_log (session TEXT, stamp TEXT, path TEXT);
+        CREATE TABLE movie ("Title" TEXT, year TEXT, rating REAL);
+    """)
+    rows = ([("s1", "t", "/detail")] * 55 + [("s1", "t", "/detail/")] * 24 + [("s2", "t", "/search_list")] * 50
+            + [("s2", "t", "/search_list/")] * 22 + [("s3", "t", "")] * 12 + [("s3", "t", "/")] * 16
+            + [("s4", "t", "/Complete")] * 3 + [("s4", "t", " /complete ")] * 2 + [("s5", "t", None)] * 4)
+    conn.executemany("INSERT INTO activity_log VALUES (?, ?, ?)", rows)
+    conn.executemany("INSERT INTO movie VALUES (?, ?, ?)",
+                     [("a", "2009", 7.0), ("b", "I 2009", 6.5), ("c", "2010", None), ("d", "II 2011", 8.0)])
+    conn.commit()
+    conn.close()
+    return path
+
+
+def test_spelling_keys_and_shapes():
+    assert spelling_key("/Detail/") == spelling_key(" /detail ") == "/detail"
+    assert spelling_key("/") == "/" and spelling_key("") == ""  # a lone slash isn't merged with empty
+    assert value_shape("I 2009") == "a 9999" and value_shape("2017-01-09 12:19") == "9999-99-99 99:99"
+    groups = near_duplicates({"/detail": 55, "/detail/": 24, "/x": 1, "/Complete": 3, " /complete ": 2})
+    assert groups == [[("/detail", 55), ("/detail/", 24)], [("/Complete", 3), (" /complete ", 2)]]
+
+
+def test_profile_shows_spellings_of_one_page(log_db):
+    text = profile(log_db, "activity_log", "path")
+    assert "188 rows, 8 distinct values, 4 NULL, 12 empty strings"  # COUNT(DISTINCT) skips NULL in text
+    assert 'Spellings of the same value' in text and "3 groups" in text
+    assert '- "/detail" (55), "/detail/" (24)' in text  # the local330 miss, in one call
+    assert '- "/search_list" (50), "/search_list/" (22)' in text
+    assert '"/Complete" (3), " /complete " (2)' in text
+    assert '"/" (16), "" (12)' not in text
+
+
+def test_profile_shows_formats_of_dirty_years_and_number_ranges(log_db):
+    text = profile(log_db, "movie", "year")
+    assert "9999 | 2 | 2 | 2009" in text and "a 9999 | 1 | 1 | I 2009" in text  # the local097 miss
+    assert "No two text values differ" in text
+    numbers = profile(log_db, "movie", "rating")
+    assert "Numbers range from 6.5 to 8.0" in numbers and "1 NULL" in numbers and "Text formats" not in numbers
+
+
+async def test_profile_column_tool_resolves_names_and_lists_columns(tmp_path, log_db):
+    agent = sql_agent(tmp_path, log_db)
+    ctx = ToolContext(agent, "c")
+    text = await sql_module.profile_column.handler(table="MOVIE", column='"title"', ctx=ctx)
+    assert text.startswith("movie.Title: 4 rows") and agent.state["profiled"] == ["movie.Title"]
+    with pytest.raises(ToolError, match="Columns: Title, year, rating"):
+        await sql_module.profile_column.handler(table="movie", column="genre", ctx=ctx)
+    with pytest.raises(ToolError, match="No table named"):
+        await sql_module.profile_column.handler(table="films", column="year", ctx=ctx)
+
+
+# ---------------------------------------------------------------- prompt and skills (v2)
+
+def test_the_prompt_asks_for_the_columns_a_checker_needs():
+    assert "no explanatory columns" not in SQL_PROMPT  # v1's line: the agent dropped checked columns
+    for part in ("a column naming each entity", "a column for every value the question asks for",
+                 "the number behind any ranking, label", "grouped by exactly the keys", "profile_column"):
+        assert part in SQL_PROMPT
+
+
+async def test_skill_areas_load_only_those_areas(tmp_path, db_path, monkeypatch):
+    base = tmp_path / "knowledge" / "skills"
+    for area, name in (("sql", "answer-table-shape"), ("data-analysis", "rule-table-matching")):
+        folder = base / area / name
+        folder.mkdir(parents=True)
+        (base / area / "GROUP.md").write_text(f"---\ntitle: {area}\ndescription: d\n---\n")
+        (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: about {name}\n---\nbody\n")
+    monkeypatch.setattr(analyst_module, "KNOWLEDGE_SKILLS", base)
+    monkeypatch.setattr(AnalystAgent, "optional_skills_dirs", (base,))
+    only_sql = sql_agent(tmp_path, db_path, skill_areas=["sql"])
+    await only_sql.ensure_ready()
+    prompt = only_sql.full_system_prompt()
+    assert "about answer-table-shape" in prompt and "rule-table-matching" not in prompt
+    every = sql_agent(tmp_path, db_path)  # skill_areas None: every area, as before
+    await every.ensure_ready()
+    assert "rule-table-matching" in every.full_system_prompt()
+
+
 # ---------------------------------------------------------------- the agent
 
 def call(name, **args):
@@ -195,7 +321,7 @@ async def test_sql_mode_tools_prompt_and_no_skills(tmp_path, db_path, monkeypatc
     monkeypatch.setattr(AnalystAgent, "optional_skills_dirs", (tmp_path / "knowledge" / "skills",))
     agent = sql_agent(tmp_path, db_path, use_skills=False)
     await agent.ensure_ready()
-    assert sorted(agent.tools) == ["describe_table", "run_sql", "submit_sql"]
+    assert sorted(agent.tools) == ["describe_table", "profile_column", "run_sql", "submit_sql"]
     prompt = agent.full_system_prompt()
     assert "Database: shop, read-only. Tables (3): big, customers, invoices" in prompt
     assert "invoke_skill" not in agent.tools and "a skill" not in prompt

@@ -124,6 +124,7 @@ def spider2(tmp_path, monkeypatch):
     monkeypatch.setattr(spider, "LOCK", tmp_path / "data.lock.json")
     monkeypatch.setattr(run, "RUNS", tmp_path / "runs")
     monkeypatch.setattr(run, "current_conditions", lambda model, s2, settings=None: {"code": "abc", "data": "d1"})
+    monkeypatch.setattr(run, "skill_problems", lambda settings, root=None: [])  # no knowledge/ checkout here
     monkeypatch.setattr("baseagent.core.llm.OpenAIClient", lambda: FakeModel())
     return base
 
@@ -159,7 +160,7 @@ def test_a_dev_run_answers_writes_and_scores(spider2, tmp_path, capsys, monkeypa
     assert summary["by_database"] == {"Shop": "1/3"}
     assert summary["correct_with_external_knowledge"] == "0/1"
     assert (folder / "evaluator.log").read_text().startswith("Final score: 1")
-    assert json.loads((folder / "run.json").read_text())["settings"] == {"tools": "sql", "use_skills": False}
+    assert json.loads((folder / "run.json").read_text())["settings"] == {"tools": "sql", "use_skills": True, "skill_areas": ["sql"]}
     out = capsys.readouterr().out
     assert "SELECT COUNT(*) AS n FROM customers" in out and "score: 1/3" in out
 
@@ -237,3 +238,15 @@ def test_the_real_evaluator_scores_a_made_up_example(tmp_path):
     (pred / "local901.csv").write_text("customer,total\nBo,3.004\nAnn,12.5\n")  # names and order may differ
     (pred / "local902.csv").write_text("n\n8\n")
     assert run.official_scores(pred, base, tmp_path / "eval.log") == {"local901": 1, "local902": 0}
+
+
+def test_a_run_needs_the_skill_areas_it_asks_for(tmp_path):
+    settings = {"tools": "sql", "use_skills": True, "skill_areas": ["sql"]}
+    assert run.skill_problems(settings, tmp_path) == [
+        "knowledge/skills/sql has no skills (git submodule update --init knowledge)"]
+    skill = tmp_path / "knowledge" / "skills" / "sql" / "answer-table-shape"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: answer-table-shape\ndescription: d\n---\n")
+    assert run.skill_problems(settings, tmp_path) == []
+    assert run.skill_problems({"tools": "sql", "use_skills": False}, tmp_path / "nowhere") == []
+    assert run.SETTINGS == settings  # v2's agent: sql skills on, the DABStep ones off

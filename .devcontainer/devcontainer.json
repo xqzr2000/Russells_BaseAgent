@@ -5,7 +5,9 @@
   "features": {
     "ghcr.io/devcontainers/features/node:1": { "version": "22" },
     // Docker for the code runner's sandboxes (and the planned Claude Code sandbox).
-    "ghcr.io/devcontainers/features/docker-in-docker:4": {}
+    "ghcr.io/devcontainers/features/docker-in-docker:4": {},
+    // gh, for pushing Spider rounds with your own sign-in (evals/spider/README.md).
+    "ghcr.io/devcontainers/features/github-cli:1": {}
   },
   "containerEnv": {
     "UV_LINK_MODE": "copy",

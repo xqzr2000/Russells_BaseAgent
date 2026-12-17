@@ -5,8 +5,8 @@
     uv run python evals/spider/run.py --run runs/spider/<run>       # resume (or re-score) a run
 
 Each question gets a fresh ``AnalystAgent`` with the "sql" tool set (``describe_table``,
-``run_sql``, ``submit_sql``) on its database, read-only, and the knowledge skills off
-(``SETTINGS``). The message is the question, plus its external-knowledge document when it
+``profile_column``, ``run_sql``, ``submit_sql``) on its database, read-only, and the knowledge
+skills of the ``sql`` area only (``SETTINGS``; v1 ran with skills off). The message is the question, plus its external-knowledge document when it
 has one, as the benchmark gives it. The agent never gets a path: no file tools, no Python,
 and the connection refuses ATTACH, so it can't reach the gold results or another database.
 
@@ -62,9 +62,10 @@ ROOT = HERE.parents[1]
 RUNS = ROOT / "runs" / "spider"
 SPLITS = {"dev": "dev", "held_out": "held_out"}
 
-# The baseline's agent: SQL tools only, no skills (the DABStep skills would be fee rules
-# here; the transfer test is of the harness). Recorded in run.json through the manifest.
-SETTINGS = {"tools": "sql", "use_skills": False}
+# The agent: SQL tools, and since v2 the knowledge skills of the "sql" area only (the DABStep
+# skills are fee rules; they stay off). v1 ran with {"tools": "sql", "use_skills": False}.
+# Recorded in run.json through the manifest.
+SETTINGS = {"tools": "sql", "use_skills": True, "skill_areas": ["sql"]}
 QUESTION_SECONDS = 600
 WORKERS = 3
 CAP_USD = 5.0
@@ -405,6 +406,17 @@ async def run_all(run_dir: Path, examples: list[Example], runner: Runner, worker
     return reason["value"]
 
 
+def skill_problems(settings: dict, root: Path = ROOT) -> list[str]:
+    """Skill areas the settings ask for that aren't checked out: the agent would skip them
+    silently (the knowledge folder is optional), so a measured run refuses to start."""
+    if not settings.get("use_skills"):
+        return []
+    base = root / "knowledge" / "skills"
+    return [f"knowledge/skills/{area} has no skills (git submodule update --init knowledge)"
+            for area in settings.get("skill_areas") or []
+            if not any((base / area).glob("*/SKILL.md"))]
+
+
 def current_conditions(model: str, spider2: Path, settings: dict | None = None) -> dict:
     """What a run on this checkout runs on: code, skills, the locked data's contents, and the
     analyst's prompt (the SQL prompt's template: each database's table list is data, covered
@@ -454,6 +466,10 @@ def main(argv: list[str] | None = None) -> int:
                 {"at": datetime.now().isoformat(timespec="seconds"), "changes": changes})
             (run_dir / "run.json").write_text(json.dumps(run, indent=2) + "\n")
     else:
+        missing = skill_problems(SETTINGS)
+        if missing:
+            print("Not starting: " + "; ".join(missing))
+            return 2
         problems = spider.verify(spider2)
         if problems and not args.unlocked:
             print("The data doesn't match evals/spider/data.lock.json:\n  " + "\n  ".join(problems[:10]) +
