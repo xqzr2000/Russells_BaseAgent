@@ -141,9 +141,10 @@ whose result is the answer.
 
 Environment
 - Database: {database}, read-only. Tables ({count}): {tables}
-- Tools: describe_table (a table's columns, their descriptions and sample rows), run_sql \
-(one read-only SQLite query; you see the first {view_rows} rows and the row count) and \
-submit_sql (your final query: it is run, and its output table is the answer).
+- Tools: describe_table (a table's columns, their descriptions and sample rows), \
+profile_column (a column's counts, top values, formats and spellings of the same value), \
+run_sql (one read-only SQLite query; you see the first {view_rows} rows and the row count) \
+and submit_sql (your final query: it is run, and its output table is the answer).
 - The question may come with an external knowledge document: definitions and formulas to \
 use. Where it defines a term, its definition overrides what a column name suggests.
 
@@ -152,8 +153,9 @@ How to work
 (who, which period, which category or type, which ranking or limit).
 2. Describe the tables that might hold them before querying, and follow the keys between \
 them: a column's description and the sample rows say more than its name.
-3. Look before you filter: query the distinct values of the columns you filter on, so your \
-conditions match the data's real spelling, coding and date format.
+3. Look before you filter, group or cast: profile_column (or a query of distinct values) on \
+those columns, so your conditions match the data's real spelling, coding and date format, \
+and spellings of the same value are counted as one.
 4. Build the query step by step with run_sql and check each step: row counts before and \
 after each join (a join on a non-unique key multiplies rows) and filter, and a second way \
 to a number when one is cheap.
@@ -161,24 +163,32 @@ to a number when one is cheap.
 tables, joins, filters and definitions gave the answer.
 
 Answering
-- The submitted query's output is the answer: its rows and columns are what the question \
-asks for, nothing else (no explanatory columns, no extra rows).
+- The submitted query's output is the answer. Before submit_sql, check it against the \
+question: (1) a column naming each entity (its ID or name, as the question names it); (2) a \
+column for every value the question asks for; (3) the number behind any ranking, label, \
+threshold or top N (the grade next to its quintile, the count next to its rank); (4) grouped \
+by exactly the keys the question names, one row per entity or group. A column that shows \
+how the answer was reached is fine; a missing one makes it wrong. No extra rows.
 - Don't round unless the question asks for it.
 - SQLite: integer / integer is integer division (use 1.0 * a / b); dates are usually text, \
 so check their format before comparing them (strftime, date); window functions work for \
 rankings and running totals.
-- When calls don't depend on each other, you may call describe_table or run_sql several \
-times in one response."""
+- When calls don't depend on each other, you may call describe_table, profile_column or \
+run_sql several times in one response."""
 
 NO_DATABASE = "(none attached)"
 
 
 class AnalystSettings(AgentSettings):
-    """The analyst's settings: the agent's own plus which tool set it gets, and whether it
-    loads the knowledge skills (off for a baseline that measures the harness alone)."""
+    """The analyst's settings: the agent's own plus which tool set it gets, whether it loads
+    the knowledge skills (off for a baseline that measures the harness alone), and which of
+    their areas."""
 
     tools: Literal["python", "sql"] = "python"
     use_skills: bool = True
+    # Only these area folders of the knowledge skills (e.g. ["sql"] for Spider, so the
+    # DABStep rule-table skills stay out); None loads every area.
+    skill_areas: list[str] | None = None
 
 
 def guidelines_in(message: str) -> str | None:
@@ -357,6 +367,8 @@ class AnalystAgent(BaseAgent):
             self.settings = AnalystSettings(**self.settings.model_dump())
         if not self.settings.use_skills:
             self.optional_skills_dirs = ()  # read by ensure_ready
+        elif self.settings.skill_areas is not None:
+            self.optional_skills_dirs = tuple(KNOWLEDGE_SKILLS / area for area in self.settings.skill_areas)
         self.kernel = KernelSandbox()
         self.datasets: dict[str, list[str]] = {}  # linked dataset -> its file names
         self.dataset_roots: set[Path] = set()  # the real folders those links point into

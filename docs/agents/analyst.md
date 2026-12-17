@@ -44,6 +44,7 @@ With `tools="sql"`:
 | Tool | What it does |
 | --- | --- |
 | `describe_table` | A table's columns (type, description), foreign keys and three sample rows, from the benchmark's schema files when it has them |
+| `profile_column` | One column's row, NULL and distinct counts, types, top 15 values, text formats (`I 2009` is `a 9999`) and spellings of the same value (equal ignoring case, spaces and a trailing slash: `/detail` and `/detail/`) |
 | `run_sql` | One read-only query; the model sees the first 200 rows and the total row count. Stopped after 30 s |
 | `submit_sql` | The final query and a summary; the query's output table is the answer |
 
@@ -53,9 +54,15 @@ read: the file opens read-only, and ATTACH, writes and setting PRAGMAs are refus
 other database file (a held-out one) is reachable.
 
 `submit_sql` runs the query and refuses it every time it fails (a failing query can't be the
-answer), and once when it returns no rows or more than 1,000. Submitting the same query again
-is accepted and flagged. The knowledge skills can be switched off with `use_skills=False`, as
-the Spider baseline does.
+answer), and once when it returns no rows or more than 1,000, or uses the real current date
+(`'now'`, `CURRENT_DATE`, `date()` with no date: the database is a snapshot). One refusal per
+question in all; submitting the same query again is accepted and flagged. Before submitting,
+the prompt has the agent check the result: an entity column, every asked value, the number
+behind any ranking or label, and the question's grouping keys.
+
+The knowledge skills can be switched off with `use_skills=False` (the Spider v1 baseline) or
+limited to some areas with `skill_areas` (Spider v2 on: `["sql"]`, so the DABStep rule-table
+skills stay out).
 
 ## Rule-table helpers
 

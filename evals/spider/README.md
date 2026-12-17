@@ -51,8 +51,10 @@ make spider-run SPLIT=dev TAG=sol1 MODEL=gpt-6.2-sol   # another model (priced i
 ```
 
 `run.py` gives each question a fresh data analyst with the SQL tool set (`describe_table`,
-`run_sql`, `submit_sql`; see [the analyst](../../docs/agents/analyst.md)) on its database, and
-the knowledge skills off. The message is the question plus its external-knowledge document.
+`profile_column`, `run_sql`, `submit_sql`; see [the analyst](../../docs/agents/analyst.md)) on
+its database, and the knowledge skills of the `sql` area only (since v2; v1 ran with skills
+off). A run refuses to start when that area isn't checked out (`git submodule update --init
+knowledge`), because the agent would otherwise run without it silently. The message is the question plus its external-knowledge document.
 Settings as for DABStep: GPT-6 Luna, 30 steps, 10 minutes per question, 3 at a time, a $5 spend
 cap; a query is stopped after 30 s and the agent sees at most 200 rows of a result.
 

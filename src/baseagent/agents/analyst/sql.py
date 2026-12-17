@@ -6,13 +6,16 @@ Used with ``tools="sql"`` (``AnalystSettings``), first for Spider 2.0-Lite's SQL
   from the benchmark's schema files when there are any, else from the database itself.
 * ``run_sql(sql)``: one read-only query; the agent sees the first ``VIEW_ROWS`` rows and
   the total count.
+* ``profile_column(table, column)``: counts, top values, types, value formats and the
+  near-duplicate spellings of one column (``/detail`` and ``/detail/``; Spider v2).
 * ``submit_sql(sql, summary)``: the final answer *is* the query: we run it, and its output
   is what gets scored. Refusals, as agreed for the Spider baseline (2026-12-15):
 
   - a query that fails (SQL error, timeout, a write) is refused every time: it can't be right;
-  - a query that returns no rows, or more than ``LARGE_ROWS``, is refused once with the
-    reason; submitting again is accepted and flagged (DABStep's rule: a wrong check can't
-    block a right answer forever).
+  - a query that returns no rows, or more than ``LARGE_ROWS``, or that uses the real current
+    date (``'now'``, ``CURRENT_DATE``: the database is a snapshot; Spider v2), is refused once
+    with the reason; submitting again is accepted and flagged (DABStep's rule: a wrong check
+    can't block a right answer forever). One refusal per question in all.
 
 The connection can only read: the file is opened with ``mode=ro``, ``query_only`` is on, and
 an authorizer refuses ATTACH (which could open another database file, such as a held-out
@@ -24,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import sqlite3
 import time
 from dataclasses import dataclass, field
@@ -42,6 +46,25 @@ QUERY_SECONDS = 30.0
 CELL_CHARS = 80  # a long text cell is cut in what the agent sees (never in the answer)
 SAMPLE_ROWS = 3
 MIN_SUMMARY_CHARS = 20
+PROFILE_TOP = 15  # most frequent values shown by profile_column
+PROFILE_PATTERNS = 8
+PROFILE_GROUPS = 10  # near-duplicate groups shown
+PROFILE_DISTINCT = 50_000  # distinct values read for patterns and near-duplicates
+
+# The real current date in SQLite: 'now', CURRENT_DATE / TIME / TIMESTAMP, and the date
+# functions called with no time value (date(), strftime('%Y')).
+NOW = re.compile(
+    r"""['"]now['"]"""
+    r"|\bcurrent_(?:date|time|timestamp)\b"
+    r"|\b(?:date|datetime|julianday|time|unixepoch)\s*\(\s*\)"
+    r"|\bstrftime\s*\(\s*'[^']*'\s*\)",
+    re.IGNORECASE)
+
+
+def uses_current_date(sql: str) -> bool:
+    """Whether ``sql`` reads the real current date (outside comments)."""
+    code = re.sub(r"--[^\n]*|/\*.*?\*/", " ", sql, flags=re.DOTALL)
+    return bool(NOW.search(code))
 
 # PRAGMAs that only read the schema. Anything else (writes, journal or cache settings,
 # loading extensions) is refused by the authorizer.
@@ -243,6 +266,20 @@ class Database:
                 return name
         raise ToolError(f"No table named {table!r}. Tables: {', '.join(self.tables())}")
 
+    def resolve_column(self, table: str, column: str) -> tuple[str, str]:
+        """(table, column) by their real names; matching ignores case and quotes."""
+        name = self.resolve(table)
+        conn = connect_readonly(self.path)
+        try:
+            columns = [r[1] for r in conn.execute(f"PRAGMA table_info({_quote(name)})").fetchall()]
+        finally:
+            conn.close()
+        wanted = column.strip().strip('"`[]').lower()
+        for real in columns:
+            if real.lower() == wanted:
+                return name, real
+        raise ToolError(f"No column {column!r} in {name}. Columns: {', '.join(columns)}")
+
     def describe(self, table: str) -> str:
         name = self.resolve(table)
         conn = connect_readonly(self.path)
@@ -283,6 +320,95 @@ class Database:
         return "\n".join(lines)
 
 
+# ---------------------------------------------------------------- profiling a column
+
+def value_shape(value: str) -> str:
+    """A value's format: digits become 9, letters a, other characters stay (``I 2009`` ->
+    ``a 9999``); long shapes are cut."""
+    shape = re.sub(r"[0-9]", "9", value)
+    shape = re.sub(r"[^\W\d_]", "a", shape)
+    return shape if len(shape) <= 30 else shape[:29] + "…"
+
+
+def spelling_key(value: str) -> str:
+    """What two spellings of one value share: case, surrounding and repeated spaces, and
+    trailing slashes ignored (``/Detail/`` and ``/detail`` -> ``/detail``)."""
+    key = " ".join(value.split()).lower()
+    stripped = key.rstrip("/")
+    return stripped if stripped else key
+
+
+def near_duplicates(counts: dict[str, int]) -> list[list[tuple[str, int]]]:
+    """Groups of two or more distinct text values with the same ``spelling_key``, biggest
+    first; each group's spellings by count."""
+    groups: dict[str, list[tuple[str, int]]] = {}
+    for value, n in counts.items():
+        groups.setdefault(spelling_key(value), []).append((value, n))
+    found = [sorted(g, key=lambda vn: (-vn[1], vn[0])) for g in groups.values() if len(g) > 1]
+    return sorted(found, key=lambda g: (-sum(n for _, n in g), g[0][0]))
+
+
+def _quote(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def profile(path: Path, table: str, column: str, seconds: float = QUERY_SECONDS) -> str:
+    """The text ``profile_column`` shows for ``table.column`` (both real names)."""
+    conn = connect_readonly(path)
+    flag = _with_deadline(conn, seconds)
+    t, c = _quote(table), _quote(column)
+    try:
+        total, nulls, empty, distinct = conn.execute(
+            f"SELECT COUNT(*), SUM({c} IS NULL), SUM({c} = ''), COUNT(DISTINCT {c}) FROM {t}").fetchone()
+        types = conn.execute(f"SELECT typeof({c}), COUNT(*) FROM {t} GROUP BY 1 ORDER BY 2 DESC").fetchall()
+        top = conn.execute(f"SELECT {c}, COUNT(*) FROM {t} GROUP BY {c} ORDER BY 2 DESC, 1 LIMIT {PROFILE_TOP}").fetchall()
+        texts = conn.execute(f"SELECT {c}, COUNT(*) FROM {t} WHERE typeof({c}) = 'text' "
+                             f"GROUP BY {c} LIMIT {PROFILE_DISTINCT + 1}").fetchall()
+        lengths = conn.execute(f"SELECT MIN(LENGTH({c})), MAX(LENGTH({c})) FROM {t} "
+                               f"WHERE typeof({c}) = 'text'").fetchone()
+        numbers = conn.execute(f"SELECT MIN({c}), MAX({c}) FROM {t} "
+                               f"WHERE typeof({c}) IN ('integer', 'real')").fetchone()
+    except sqlite3.Error as exc:
+        raise ToolError(_error_text(exc, flag["hit"], seconds)) from exc
+    finally:
+        conn.close()
+    total, nulls, empty = total or 0, nulls or 0, empty or 0
+    lines = [f"{table}.{column}: {total:,} rows, {distinct:,} distinct values, {nulls:,} NULL, "
+             f"{empty:,} empty strings",
+             "Types: " + ", ".join(f"{kind} {n:,}" for kind, n in types)]
+    if numbers and numbers[0] is not None:
+        lines.append(f"Numbers range from {numbers[0]} to {numbers[1]}")
+    if lengths and lengths[0] is not None:
+        lines.append(f"Text length {lengths[0]} to {lengths[1]} characters")
+    share = f" (top {len(top)} of {distinct:,})" if distinct > len(top) else ""
+    lines.append(f"Most frequent values{share}:")
+    lines.append(format_table(["value", "rows"], [list(r) for r in top]))
+    counts = {str(v): n for v, n in texts[:PROFILE_DISTINCT]}
+    partial = " (from the first {:,} distinct text values)".format(PROFILE_DISTINCT) if len(texts) > PROFILE_DISTINCT else ""
+    if counts:
+        shapes: dict[str, list] = {}
+        for value, n in counts.items():
+            entry = shapes.setdefault(value_shape(value), [0, 0, value])
+            entry[0] += n
+            entry[1] += 1
+        ordered = sorted(shapes.items(), key=lambda kv: -kv[1][0])
+        lines.append(f"Text formats{partial} (9 = digit, a = letter): {len(shapes)}")
+        lines.append(format_table(["format", "rows", "distinct", "example"],
+                                  [[k, v[0], v[1], v[2]] for k, v in ordered[:PROFILE_PATTERNS]]))
+        groups = near_duplicates(counts)
+        if groups:
+            lines.append(f"Spellings of the same value{partial} (equal ignoring case, spaces and a "
+                         f"trailing slash): {len(groups)} group{'s' if len(groups) != 1 else ''}. "
+                         "Decide whether each group is one thing before grouping or filtering on it.")
+            for g in groups[:PROFILE_GROUPS]:
+                lines.append("- " + ", ".join(f"{json.dumps(v, ensure_ascii=False)} ({n:,})" for v, n in g))
+            if len(groups) > PROFILE_GROUPS:
+                lines.append(f"- ... {len(groups) - PROFILE_GROUPS} more groups")
+        else:
+            lines.append("No two text values differ only by case, spaces or a trailing slash.")
+    return "\n".join(lines)
+
+
 # ---------------------------------------------------------------- tools
 
 def _database(ctx: ToolContext) -> tuple["AnalystAgent", Database]:
@@ -320,6 +446,24 @@ async def run_sql(sql: str, ctx: ToolContext = None) -> ToolResult:
     result = await asyncio.to_thread(run_query, db.path, sql)
     agent.state.setdefault("queries", []).append(sql)
     return ToolResult(format_result(result), is_error=not result.ok)
+
+
+@tool(name="profile_column", timeout=QUERY_SECONDS + 15)
+async def profile_column(table: str, column: str, ctx: ToolContext = None) -> str:
+    """Profile one column before you filter, group or cast on it: row, NULL and distinct
+    counts, its types, the most frequent values, its text formats (to spot prefixes or mixed
+    date formats), and values that are spellings of the same thing (case, spaces, a trailing
+    slash). Several calls can go in one response.
+
+    Args:
+        table: The table's name.
+        column: The column's name.
+    """
+    agent, db = _database(ctx)
+    name, real = db.resolve_column(table, column)
+    text = await asyncio.to_thread(profile, db.path, name, real)
+    agent.state.setdefault("profiled", []).append(f"{name}.{real}")
+    return text
 
 
 def submission_reply(sql: str, summary: str, result: QueryResult, flags: list[str]) -> str:
@@ -362,6 +506,11 @@ async def submit_sql(sql: str, summary: str, ctx: ToolContext = None) -> ToolRes
     elif result.total > LARGE_ROWS or result.more:
         problems.append(f"the query returns {result.count_text()} rows. Check whether an "
                         "aggregation, a GROUP BY or a LIMIT the question implies is missing")
+    if uses_current_date(sql):
+        problems.append("the query uses the real current date ('now', CURRENT_DATE or a date "
+                        "function without a date). The database is a snapshot: measure ages, "
+                        "durations and 'recent' from its own dates (e.g. its latest date) or a "
+                        "date the question gives")
     refusals = agent.state.get("refusals", 0)
     if problems and refusals == 0:
         agent.state["refusals"] = 1
@@ -372,6 +521,8 @@ async def submit_sql(sql: str, summary: str, ctx: ToolContext = None) -> ToolRes
         flags.append("empty result")
     elif result.total > LARGE_ROWS or result.more:
         flags.append(f"large result ({result.count_text()} rows)")
+    if uses_current_date(sql):
+        flags.append("uses the current date")
     agent.state["submission"] = {
         "sql": sql.strip(), "summary": summary.strip(), "flags": flags, "refusals": refusals,
         "rows": result.total, "more_rows": result.more, "columns": result.columns,
@@ -380,4 +531,4 @@ async def submit_sql(sql: str, summary: str, ctx: ToolContext = None) -> ToolRes
     return ToolResult(submission_reply(sql, summary, result, flags), end_turn=True)
 
 
-SQL_TOOLS = [describe_table, run_sql, submit_sql]
+SQL_TOOLS = [describe_table, profile_column, run_sql, submit_sql]
