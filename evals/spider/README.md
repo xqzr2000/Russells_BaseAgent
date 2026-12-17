@@ -36,7 +36,8 @@ random order (seed 20261214) join **dev** while dev has at most 45 questions; th
   open any file).
 - The 24 gold SQL queries are not used anywhere, including our own prompt-writing.
 - `external_knowledge` is given with its question, as in the benchmark.
-- Every measured round: a prediction written first, two runs, a paired comparison.
+- Every measured round: a prediction written first, four dev runs, a paired comparison by
+  question (see Rounds).
 - Reported as "Spider 2.0-Lite, SQLite subset (135), local official evaluator". No leaderboard
   submission.
 
@@ -46,6 +47,7 @@ random order (seed 20261214) join **dev** while dev has at most 45 questions; th
 make spider-run SPLIT=dev TAG=v1                  # 45 dev questions, then scored
 make spider-run SPLIT=held_out TAG=v1             # 90 held-out questions (totals only)
 make spider-run RUN=runs/spider/<folder>          # continue a stopped run, or score it again
+make spider-run SPLIT=dev TAG=sol1 MODEL=gpt-6.2-sol   # another model (priced in evals/pricing.py)
 ```
 
 `run.py` gives each question a fresh data analyst with the SQL tool set (`describe_table`,
@@ -70,3 +72,54 @@ because that mode looks for the databases in `resource/databases/` while the REA
 in `spider2-localdb/`. The evaluator imports BigQuery at the top, which the SQLite part never
 uses; the runner gives it a stub module so the BaseAgent environment needs no Google packages.
 A question without an answer has no CSV and scores 0.
+
+## Rounds
+
+A round is one version run four times on dev with nothing changed between the runs. Two runs
+weren't enough: in v1, 7 of 45 dev questions flipped between two identical runs, about as
+many as a fix moves. So rounds are compared question by question, on each question's pass rate
+(right in 0 to 4 of the 4 runs).
+
+```bash
+make spider-round TAG=v2          # check, 4 dev runs (v2a..v2d), report, bundle pushed for review
+make spider-compare A=v1 B=v2     # pass rate per question, and whether the mean moved beyond noise
+make spider-traj ROUND=v2         # the trajectory report alone (runs/spider/trajectories-v2.md)
+make spider-bundle TAG=v1         # bundle a round that was run by hand (v1, v1r, v1c, v1d)
+```
+
+A round's runs are the finished, full dev runs tagged with its name plus at most one letter
+(round `v1` is v1, v1r, v1c, v1d; round `v2` is v2a..v2d). `rounds.py check` runs first: a clean
+tree, `knowledge/` at its pinned commit, and the data lock.
+
+**The trajectory report** (`trajectories.py`) shows each run's score and cost, the pass rate of every
+question (steady misses first, then flips), tool use, and for every question not right in all
+runs: the question, the gold table(s) with the columns the evaluator checks, and per run the
+verdict, tables described, failing queries, refusals, the submitted SQL, our table and the
+agent's summary. It refuses held-out runs. It shows dev gold *tables* only; the gold SQL is
+never read.
+
+**The noise threshold** (`spider-compare`): each question counts as a coin with its round's
+pass rate, so a round's mean score varies by `sum p(1-p) / runs`. A change in the mean is
+beyond noise when it is more than twice the standard error of the difference. The questions
+that moved, and a Wilcoxon test on their pass-rate changes, are printed with it.
+
+**Getting a round to review.** `spider-bundle` copies the round into a separate clone of the
+skills repo, `../jack-knows-it-all` (never BaseAgent's `knowledge/` submodule: that would move
+the skills commit a run records), as `eval-runs/spider/<round>/` on a branch
+`runs/spider-<round>`, and pushes it; merge it like a PR. It holds the trajectory report,
+`round.json`, each run's small files and submitted tables (one over 1 MB is left out) and the
+logs of the questions not right in every run. No databases, no held-out run.
+
+### Pushing a round
+
+The Codespace's own token (`GITHUB_TOKEN`) may only *read* jack-knows-it-all
+(`.devcontainer/devcontainer.json`). Codespaces made after the change to `write` ask for write
+access when they are created. In an older Codespace, if the push is refused, sign in once with
+your own account and push without the Codespace's token:
+
+```bash
+git clone https://github.com/xqzr2000/jack-knows-it-all ../jack-knows-it-all   # once
+env -u GITHUB_TOKEN gh auth login                # once per Codespace (gh ignores its store while GITHUB_TOKEN is set)
+env -u GITHUB_TOKEN gh auth setup-git            # git then asks gh for github.com credentials
+env -u GITHUB_TOKEN make spider-bundle TAG=v1    # bundle and push
+```
