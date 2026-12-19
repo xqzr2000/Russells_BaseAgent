@@ -13,8 +13,9 @@ from baseagent.agents.analyst import agent as analyst_module
 from baseagent.agents.analyst import sql as sql_module
 from baseagent.agents.analyst.agent import SQL_PROMPT, SYSTEM_PROMPT, AnalystAgent, AnalystSettings
 from baseagent.agents.analyst.answer_format import NOT_APPLICABLE
-from baseagent.agents.analyst.sql import (Database, format_result, near_duplicates, profile, result_frame,
-                                          run_query, spelling_key, uses_current_date, value_shape)
+from baseagent.agents.analyst.sql import (KNOWLEDGE_MARK, Database, column_hints, format_result, near_duplicates,
+                                          profile, result_frame, run_query, spelling_key, stem,
+                                          uses_current_date, value_shape)
 from baseagent.core.agent import AgentSettings
 from baseagent.core.tools import ToolContext, ToolError
 from baseagent.core.workspace import Workspace
@@ -219,6 +220,98 @@ async def test_one_refusal_per_question_in_all(tmp_path, db_path):
     assert "no rows" in str(refused.value) and "current date" in str(refused.value)  # both reasons at once
     await submit(agent, query)
     assert agent.state["submission"]["flags"] == ["empty result", "uses the current date"]
+
+
+# ---------------------------------------------------------------- the column check (v4)
+
+# The two slips the check is for, from the v3 logs (Brazilian_E_Commerce), and look-alikes it must
+# leave alone. Replayed over v1-v3's 540 dev submissions it fired 21 times, all on wrong answers.
+OLIST = {
+    "olist_customers": ["customer_id", "customer_unique_id", "customer_zip_code_prefix", "customer_city"],
+    "olist_orders": ["order_id", "customer_id", "order_status", "order_purchase_timestamp",
+                     "order_approved_at", "order_delivered_carrier_date", "order_delivered_customer_date",
+                     "order_estimated_delivery_date"],
+    "olist_order_items": ["order_id", "order_item_id", "product_id", "seller_id", "price", "freight_value"],
+}
+Q032 = ("Could you help me find the sellers who excel in the following categories, considering only "
+        "delivered orders: the seller with the highest number of distinct customer unique IDs, ...")
+Q028 = ("Could you generate a report that shows the number of delivered orders for each month in the "
+        "years 2016, 2017, and 2018? Each column represents a year, and each row represents a month")
+
+
+def test_stems_match_across_word_forms():
+    assert stem("delivered") == stem("delivery") == stem("deliver")
+    assert stem("IDs") == stem("id") and stem("orders") == stem("order")
+    assert stem("purchased") == stem("purchase")
+
+
+def test_a_named_column_left_unused_is_noticed():  # local032 v3b/c/d: 1819 customers instead of 1790
+    sql = ("SELECT i.seller_id, COUNT(DISTINCT o.customer_id) FROM olist_order_items i "
+           "JOIN olist_orders o USING (order_id) WHERE o.order_status = 'delivered' GROUP BY 1")
+    [hint] = column_hints(Q032, sql, OLIST)
+    assert "'customer unique IDs'" in hint and "olist_customers.customer_unique_id" in hint
+    assert "(it uses customer_id)" in hint
+
+
+def test_the_named_column_in_use_passes():  # local032 v3a: right
+    sql = ("SELECT i.seller_id, COUNT(DISTINCT c.customer_unique_id) FROM olist_order_items i "
+           "JOIN olist_orders o USING (order_id) JOIN olist_customers c ON c.customer_id = o.customer_id "
+           "WHERE o.order_status = 'delivered' GROUP BY 1")
+    assert column_hints(Q032, sql, OLIST) == []
+
+
+def test_records_dated_by_another_event_are_noticed():  # local028 v3a/b/d: purchase month
+    sql = ("SELECT strftime('%m', order_purchase_timestamp) AS m, COUNT(*) FROM olist_orders "
+           "WHERE order_status = 'delivered' GROUP BY m")
+    [hint] = column_hints(Q028, sql, OLIST)
+    assert "'delivered'" in hint and "order_delivered_customer_date" in hint
+    assert hint.endswith("dates the records by order_purchase_timestamp")
+
+
+@pytest.mark.parametrize("sql", [
+    # local028 v3c (right): dated by the delivery
+    ("SELECT strftime('%m', order_delivered_customer_date), COUNT(*) FROM olist_orders "
+     "WHERE order_status = 'delivered' GROUP BY 1"),
+    # no date in use: nothing to compare
+    "SELECT COUNT(*) FROM olist_orders WHERE order_status = 'delivered'",
+])
+def test_the_events_own_date_passes(sql):
+    assert column_hints(Q028, sql, OLIST) == []
+
+
+def test_short_words_and_one_word_columns_are_not_names():
+    dims = {"legislation_date_dim": ["date", "month_name", "day_of_month", "year"],
+            "people": ["name", "id"]}
+    question = "How many legislators by the day of the month, and their name?"  # 'of' in day_of_month
+    assert column_hints(question, "SELECT date, COUNT(*) FROM legislation_date_dim GROUP BY 1", dims) == []
+    assert column_hints("", "SELECT 1", OLIST) == []
+
+
+async def test_the_column_check_asks_once_then_flags(tmp_path, db_path):
+    agent = sql_agent(tmp_path, db_path)
+    agent.state["question"] = "List each customer's Name and their invoice total"
+    query = "SELECT c.Name, SUM(i.Total) FROM customers c JOIN invoices i USING (CustomerId) GROUP BY 1"
+    await submit(agent, query)  # 'Name' is one word: no question
+    assert agent.state["submission"]["flags"] == []
+    agent = sql_agent(tmp_path, db_path)
+    agent.state["question"] = "Count invoices per Customer Id"
+    query = "SELECT c.Name, COUNT(*) FROM customers c JOIN invoices i USING (CustomerId) GROUP BY 1"
+    await submit(agent, query)  # CustomerId is in the query (USING): no question
+    assert agent.state["submission"]["flags"] == []
+    agent = sql_agent(tmp_path, db_path)
+    agent.state["question"] = "Count invoices per Customer Id"
+    query = "SELECT i.InvoiceId FROM invoices i"
+    with pytest.raises(ToolError, match=r"'Customer Id'.*customers.CustomerId.*Check which column"):
+        await submit(agent, query)
+    await submit(agent, query)
+    assert agent.state["submission"]["flags"] == ["column check"]
+
+
+async def test_the_question_is_kept_without_its_external_knowledge(tmp_path, db_path):
+    agent = sql_agent(tmp_path, db_path, script=[
+        call("submit_sql", sql="SELECT 1 AS one", summary="A constant, for the test.")])
+    await agent.run("How many users?" + KNOWLEDGE_MARK + "users.md):\n\nA user_id is a person.")
+    assert agent.state["question"] == "How many users?"
 
 
 # ---------------------------------------------------------------- profile_column (v2)
