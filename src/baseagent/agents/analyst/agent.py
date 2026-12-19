@@ -46,7 +46,7 @@ from baseagent.agents.analyst.answer_format import (
     missing_evidence,
     rule_for,
 )
-from baseagent.agents.analyst.sql import SQL_TOOLS, VIEW_ROWS, Database
+from baseagent.agents.analyst.sql import KNOWLEDGE_MARK, SQL_TOOLS, VIEW_ROWS, Database
 from baseagent.agents.data_science.kernel import KernelSandbox
 from baseagent.core.agent import AgentSettings, BaseAgent, TurnResult
 from baseagent.core.memory import truncate
@@ -438,6 +438,8 @@ class AnalystAgent(BaseAgent):
         for key in ("outputs", "code", "refusals", "submission", "restarts", "queries",
                     "described", "sql_errors"):
             self.state.pop(key, None)
+        # The question without its external knowledge, for submit_sql's column check.
+        self.state["question"] = user_message.split(KNOWLEDGE_MARK, 1)[0]
         self.state["guidelines"] = guidelines
         self.state["rule"] = rule_for(guidelines)
         return await super().run(user_message, via)

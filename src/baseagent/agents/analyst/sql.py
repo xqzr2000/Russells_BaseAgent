@@ -16,6 +16,9 @@ Used with ``tools="sql"`` (``AnalystSettings``), first for Spider 2.0-Lite's SQL
     date (``'now'``, ``CURRENT_DATE``: the database is a snapshot; Spider v2), is refused once
     with the reason; submitting again is accepted and flagged (DABStep's rule: a wrong check
     can't block a right answer forever). One refusal per question in all.
+  - the column check (Spider v4): a column the question names word for word that the query
+    doesn't use, or records dated by one event while the question names another that a date
+    column records, is asked about once in the same way (``column_hints``).
 
 The connection can only read: the file is opened with ``mode=ro``, ``query_only`` is on, and
 an authorizer refuses ATTACH (which could open another database file, such as a held-out
@@ -63,8 +66,122 @@ NOW = re.compile(
 
 def uses_current_date(sql: str) -> bool:
     """Whether ``sql`` reads the real current date (outside comments)."""
-    code = re.sub(r"--[^\n]*|/\*.*?\*/", " ", sql, flags=re.DOTALL)
-    return bool(NOW.search(code))
+    return bool(NOW.search(sql_code(sql)))
+
+
+def sql_code(sql: str) -> str:
+    """``sql`` without its comments."""
+    return re.sub(r"--[^\n]*|/\*.*?\*/", " ", sql, flags=re.DOTALL)
+
+
+# ---------------------------------------------------------------- the column check (Spider v4)
+#
+# Two slips the skill text alone didn't stop (v3 logs): a column the question names almost word
+# for word left unused ("distinct customer unique IDs" counted on customer_id), and records dated
+# by one event while the question names another ("delivered orders" by purchase date). Both are
+# questioned once, through the same one-refusal slot as the other checks.
+
+KNOWLEDGE_MARK = "\n\nExternal knowledge ("  # where a Spider message's external knowledge starts
+DATE_WORDS = {"date", "time", "timestamp", "datetime", "dt", "at", "day", "week", "month", "quarter",
+              "year", "hour", "minute"}
+MIN_EVENT_CHARS = 4  # an event word ("delivered") is longer than "of", "in" or "by"
+# Words that say nothing about which column is meant on their own.
+GENERIC_WORDS = {"id", "key", "code", "name", "value", "number", "num", "no", "type"}
+
+
+def stem(word: str) -> str:
+    """A crude stem, the same on both sides: delivered / delivery -> deliver, IDs -> id."""
+    word = word.lower()
+    for suffix in ("ing", "ies", "ed", "es", "y"):
+        if word.endswith(suffix) and len(word) - len(suffix) >= 4:
+            word = word[: -len(suffix)]
+            break
+    else:
+        if word.endswith("s") and not word.endswith("ss") and len(word) > 2:
+            word = word[:-1]
+    if word.endswith("e") and len(word) > 4:
+        word = word[:-1]
+    return word
+
+
+def name_words(name: str) -> list[str]:
+    """A column or table name's words, stemmed: order_delivered_customer_date, CustomerId."""
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name)
+    return [stem(w) for w in re.split(r"[^A-Za-z0-9]+", spaced) if w]
+
+
+def text_words(text: str) -> list[str]:
+    return [stem(w) for w in re.findall(r"[A-Za-z0-9]+", text)]
+
+
+_DATE_STEMS = {stem(w) for w in DATE_WORDS}
+_GENERIC_STEMS = {stem(w) for w in GENERIC_WORDS}
+
+
+def _is_date(column: str) -> bool:
+    return bool(set(name_words(column)) & _DATE_STEMS)
+
+
+def phrase_in(question: str, words: list[str]) -> str:
+    """The question's own words for a run of stemmed ``words`` ("customer unique IDs")."""
+    raw = re.findall(r"[A-Za-z0-9]+", question)
+    stems = [stem(w) for w in raw]
+    for i in range(len(stems) - len(words) + 1):
+        if stems[i:i + len(words)] == words:
+            return " ".join(raw[i:i + len(words)])
+    return " ".join(words)
+
+
+def column_hints(question: str, sql: str, columns: dict[str, list[str]]) -> list[str]:
+    """What the query may have missed about the columns the question names, as reasons to ask
+    once. ``columns``: each table's column names (every table of the database, so a column in
+    a table the agent never opened still counts)."""
+    if not question.strip():
+        return []
+    q_words = text_words(question)
+    q_text, q_set = f" {' '.join(q_words)} ", set(q_words)
+    used = {w.lower() for w in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", sql_code(sql))}
+    entity = {w for table in columns for w in name_words(table)}  # customer, order, seller ...
+    hints: list[str] = []
+
+    # 1. A column the question names word for word (two words or more), not used.
+    named: dict[str, list[str]] = {}
+    for table, cols in columns.items():
+        for col in cols:
+            words = name_words(col)
+            if len(words) < 2 or not set(words) - _GENERIC_STEMS - _DATE_STEMS:
+                continue
+            if f" {' '.join(words)} " in q_text and col.lower() not in used:
+                named.setdefault(col, []).append(table)
+    for col, tables in named.items():
+        used_alike = [c for t in tables for c in columns[t]
+                      if c.lower() in used and c != col and set(name_words(c)) & set(name_words(col))
+                      - _GENERIC_STEMS]
+        hint = (f"the question names {phrase_in(question, name_words(col))!r}, and {tables[0]}.{col} "
+                f"matches it, but the query doesn't use {col}")
+        if used_alike:
+            hint += f" (it uses {', '.join(sorted(set(used_alike)))})"
+        hints.append(hint)
+
+    # 2. Records dated by one event while the question names another a date column records.
+    for table, cols in columns.items():
+        dates = [c for c in cols if _is_date(c)]
+        for x in (c for c in dates if c.lower() in used):
+            x_events = set(name_words(x)) - _DATE_STEMS - _GENERIC_STEMS - entity
+            if x_events & q_set:
+                continue  # the date in use already names an event of the question
+            events: dict[str, list[str]] = {}
+            for y in dates:
+                if y.lower() in used:
+                    continue
+                for e in (set(name_words(y)) - set(name_words(x)) - _DATE_STEMS - _GENERIC_STEMS - entity) & q_set:
+                    if len(e) >= MIN_EVENT_CHARS:
+                        events.setdefault(e, []).append(y)
+            for e, others in sorted(events.items()):
+                word = next((w for w in re.findall(r"[A-Za-z0-9]+", question) if stem(w) == e), e)
+                hints.append(f"the question says '{word}', and {table} has {', '.join(others)} for "
+                             f"that, but the query dates the records by {x}")
+    return hints
 
 # PRAGMAs that only read the schema. Anything else (writes, journal or cache settings,
 # loading extensions) is refused by the authorizer.
@@ -265,6 +382,15 @@ class Database:
             if table_key(name) == wanted:
                 return name
         raise ToolError(f"No table named {table!r}. Tables: {', '.join(self.tables())}")
+
+    def columns(self) -> dict[str, list[str]]:
+        """Every table's column names (for the column check)."""
+        conn = connect_readonly(self.path)
+        try:
+            return {name: [r[1] for r in conn.execute(f"PRAGMA table_info({_quote(name)})").fetchall()]
+                    for name in self.tables()}
+        finally:
+            conn.close()
 
     def resolve_column(self, table: str, column: str) -> tuple[str, str]:
         """(table, column) by their real names; matching ignores case and quotes."""
@@ -511,6 +637,10 @@ async def submit_sql(sql: str, summary: str, ctx: ToolContext = None) -> ToolRes
                         "function without a date). The database is a snapshot: measure ages, "
                         "durations and 'recent' from its own dates (e.g. its latest date) or a "
                         "date the question gives")
+    question = agent.state.get("question", "")
+    hints = column_hints(question, sql, await asyncio.to_thread(db.columns)) if question else []
+    for hint in hints:
+        problems.append(hint + ". Check which column the question means")
     refusals = agent.state.get("refusals", 0)
     if problems and refusals == 0:
         agent.state["refusals"] = 1
@@ -523,6 +653,8 @@ async def submit_sql(sql: str, summary: str, ctx: ToolContext = None) -> ToolRes
         flags.append(f"large result ({result.count_text()} rows)")
     if uses_current_date(sql):
         flags.append("uses the current date")
+    if hints:
+        flags.append("column check")
     agent.state["submission"] = {
         "sql": sql.strip(), "summary": summary.strip(), "flags": flags, "refusals": refusals,
         "rows": result.total, "more_rows": result.more, "columns": result.columns,

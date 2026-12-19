@@ -96,10 +96,12 @@ def load_examples(split: str, spider2: Path) -> list[Example]:
 
 
 def message_for(example: Example, spider2: Path) -> str:
+    from baseagent.agents.analyst.sql import KNOWLEDGE_MARK
+
     text = example.question.strip()
     if example.external_knowledge:
         doc = spider.knowledge_text(example.external_knowledge, spider2).strip()
-        text += f"\n\nExternal knowledge ({example.external_knowledge}):\n\n{doc}"
+        text += f"{KNOWLEDGE_MARK}{example.external_knowledge}):\n\n{doc}"  # the agent cuts here
     return text
 
 
