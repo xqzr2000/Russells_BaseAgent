@@ -41,6 +41,7 @@ from baseagent.core.tools import ToolContext, ToolError, ToolResult, tool
 
 if TYPE_CHECKING:
     from baseagent.agents.analyst.agent import AnalystAgent
+    from baseagent.agents.analyst.sql_mcp import McpDatabase
 
 VIEW_ROWS = 200  # rows of a result the agent sees
 COUNT_LIMIT = 100_000  # rows counted past the view; more is reported as "more than"
@@ -406,6 +407,26 @@ class Database:
                 return name, real
         raise ToolError(f"No column {column!r} in {name}. Columns: {', '.join(columns)}")
 
+    # The async methods the tools call. An ``McpDatabase`` (sql_mcp.py) has the same ones and
+    # gets the same answers from the SQLite MCP server; the tools can't tell them apart.
+
+    async def describe_table(self, table: str) -> tuple[str, str]:
+        """(the table's real name, its description)."""
+        text = await asyncio.to_thread(self.describe, table)
+        return self.resolve(table), text
+
+    async def query(self, sql: str) -> QueryResult:
+        return await asyncio.to_thread(run_query, self.path, sql)
+
+    async def profile_column(self, table: str, column: str) -> tuple[str, str]:
+        """("table.column" by their real names, the profile)."""
+        name, real = self.resolve_column(table, column)
+        text = await asyncio.to_thread(profile, self.path, name, real)
+        return f"{name}.{real}", text
+
+    async def all_columns(self) -> dict[str, list[str]]:
+        return await asyncio.to_thread(self.columns)
+
     def describe(self, table: str) -> str:
         name = self.resolve(table)
         conn = connect_readonly(self.path)
@@ -537,7 +558,7 @@ def profile(path: Path, table: str, column: str, seconds: float = QUERY_SECONDS)
 
 # ---------------------------------------------------------------- tools
 
-def _database(ctx: ToolContext) -> tuple["AnalystAgent", Database]:
+def _database(ctx: ToolContext) -> tuple[AnalystAgent, Database | McpDatabase]:
     agent: AnalystAgent = ctx.agent
     if agent.database is None:
         raise ToolError("No database is attached to this chat.")
@@ -553,8 +574,8 @@ async def describe_table(table: str, ctx: ToolContext = None) -> str:
         table: The table's name, as listed in the system prompt.
     """
     agent, db = _database(ctx)
-    text = await asyncio.to_thread(db.describe, table)
-    agent.state.setdefault("described", []).append(db.resolve(table))
+    name, text = await db.describe_table(table)
+    agent.state.setdefault("described", []).append(name)
     return text
 
 
@@ -569,7 +590,7 @@ async def run_sql(sql: str, ctx: ToolContext = None) -> ToolResult:
     agent, db = _database(ctx)
     if not sql.strip():
         raise ToolError("sql is empty.")
-    result = await asyncio.to_thread(run_query, db.path, sql)
+    result = await db.query(sql)
     agent.state.setdefault("queries", []).append(sql)
     return ToolResult(format_result(result), is_error=not result.ok)
 
@@ -586,9 +607,8 @@ async def profile_column(table: str, column: str, ctx: ToolContext = None) -> st
         column: The column's name.
     """
     agent, db = _database(ctx)
-    name, real = db.resolve_column(table, column)
-    text = await asyncio.to_thread(profile, db.path, name, real)
-    agent.state.setdefault("profiled", []).append(f"{name}.{real}")
+    key, text = await db.profile_column(table, column)
+    agent.state.setdefault("profiled", []).append(key)
     return text
 
 
@@ -619,7 +639,7 @@ async def submit_sql(sql: str, summary: str, ctx: ToolContext = None) -> ToolRes
         raise ToolError("Give a summary of how you got the answer (one to three sentences).")
     if not sql.strip():
         raise ToolError("sql is empty.")
-    result = await asyncio.to_thread(run_query, db.path, sql)
+    result = await db.query(sql)
     if not result.ok:
         agent.state["sql_errors"] = agent.state.get("sql_errors", 0) + 1
         raise ToolError(f"Answer not accepted: the query failed ({result.error}). A query that "
@@ -638,7 +658,7 @@ async def submit_sql(sql: str, summary: str, ctx: ToolContext = None) -> ToolRes
                         "durations and 'recent' from its own dates (e.g. its latest date) or a "
                         "date the question gives")
     question = agent.state.get("question", "")
-    hints = column_hints(question, sql, await asyncio.to_thread(db.columns)) if question else []
+    hints = column_hints(question, sql, await db.all_columns()) if question else []
     for hint in hints:
         problems.append(hint + ". Check which column the question means")
     refusals = agent.state.get("refusals", 0)

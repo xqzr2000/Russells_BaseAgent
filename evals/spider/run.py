@@ -125,6 +125,7 @@ class Runner:
     spider2: Path
     settings: dict = field(default_factory=lambda: dict(SETTINGS))
     seconds: float = QUESTION_SECONDS
+    sql_backend: str = "direct"  # or "mcp": the tools go through the SQLite MCP server
 
     async def attempt(self, example: Example, attempt: int) -> dict:
         from baseagent.agents.analyst import AnalystAgent
@@ -137,7 +138,12 @@ class Runner:
         started = time.monotonic()
         stop_reason, error = "final", None
         try:
-            agent.use_database(database_for(example, self.spider2))
+            database = database_for(example, self.spider2)
+            if self.sql_backend == "mcp":
+                from baseagent.agents.analyst.sql_mcp import McpDatabase
+
+                database = await McpDatabase(database).connect()  # agent.close() stops it
+            agent.use_database(database)
             result = await asyncio.wait_for(agent.run(message_for(example, self.spider2)), self.seconds)
             stop_reason = result.stop_reason
             if result.stop_reason == "error":
@@ -444,6 +450,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="continue a run although what it runs on changed (recorded in run.json)")
     parser.add_argument("--unlocked", action="store_true",
                         help="start although the data doesn't match data.lock.json (recorded; not for measured runs)")
+    parser.add_argument("--mcp", action="store_true",
+                        help="the SQL tools go through the SQLite MCP server (baseagent.mcp_servers.sqlite)")
     args = parser.parse_args(argv)
     spider2 = spider.SPIDER2
 
@@ -482,7 +490,8 @@ def main(argv: list[str] | None = None) -> int:
         run_dir.mkdir(parents=True, exist_ok=False)
         run = {"name": name, "split": args.split, "tag": args.tag, "model": args.model,
                "tasks": args.tasks.split(",") if args.tasks else None, "limit": args.limit,
-               "settings": SETTINGS, "unlocked": bool(problems), "data_problems": problems[:20],
+               "settings": SETTINGS, "sql_backend": "mcp" if args.mcp else "direct",
+               "unlocked": bool(problems), "data_problems": problems[:20],
                "conditions": current_conditions(args.model, spider2),
                "started": datetime.now().isoformat(timespec="seconds"),
                "question_seconds": QUESTION_SECONDS}
@@ -495,8 +504,11 @@ def main(argv: list[str] | None = None) -> int:
             clients.append(OpenAIClient())
         return clients[0]
 
-    runner = Runner(run_dir, run["model"], make_llm, spider2, settings=dict(run.get("settings", SETTINGS)))
-    print(f"Run {run['name']} · {run['model']} · code {run['conditions']['code']} · {len(examples)} questions")
+    backend = run.get("sql_backend", "direct")  # runs before the MCP round were direct
+    runner = Runner(run_dir, run["model"], make_llm, spider2, settings=dict(run.get("settings", SETTINGS)),
+                    sql_backend=backend)
+    via = " · via MCP" if backend == "mcp" else ""
+    print(f"Run {run['name']} · {run['model']} · code {run['conditions']['code']}{via} · {len(examples)} questions")
     try:
         reason = asyncio.run(run_all(run_dir, examples, runner, args.workers, args.cap,
                                      show=run["split"] == "dev"))

@@ -36,7 +36,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from baseagent.agents import register_agent
 from baseagent.agents.analyst.answer_format import (
@@ -52,6 +52,9 @@ from baseagent.core.agent import AgentSettings, BaseAgent, TurnResult
 from baseagent.core.memory import truncate
 from baseagent.core.tools import ToolContext, ToolError, ToolResult, tool
 from baseagent.core.workspace import Workspace
+
+if TYPE_CHECKING:
+    from baseagent.agents.analyst.sql_mcp import McpDatabase
 
 ROOT = Path(__file__).resolve().parents[4]
 KNOWLEDGE_SKILLS = ROOT / "knowledge" / "skills"  # private submodule; absent for public users
@@ -375,14 +378,15 @@ class AnalystAgent(BaseAgent):
         self.kernel = KernelSandbox()
         self.datasets: dict[str, list[str]] = {}  # linked dataset -> its file names
         self.dataset_roots: set[Path] = set()  # the real folders those links point into
-        self.database: Database | None = None  # the "sql" tool set's database
+        self.database: Database | McpDatabase | None = None  # the "sql" tool set's database
 
     @property
     def sql_mode(self) -> bool:
         return self.settings.tools == "sql"
 
-    def use_database(self, database: Database) -> None:
-        """Attach the database the "sql" tools query. Call before the first turn: its table
+    def use_database(self, database: Database | McpDatabase) -> None:
+        """Attach the database the "sql" tools query: a ``Database`` (direct) or a connected
+        ``McpDatabase`` (through the SQLite MCP server). Call before the first turn: its table
         list is part of the system prompt."""
         if not database.path.is_file():
             raise FileNotFoundError(database.path)
@@ -408,6 +412,8 @@ class AnalystAgent(BaseAgent):
 
     async def close(self) -> None:
         await self.kernel.shutdown()
+        if hasattr(self.database, "close"):  # an McpDatabase: stop its server
+            await self.database.close()
 
     # ------------------------------------------------------------ prompt and turn
 
