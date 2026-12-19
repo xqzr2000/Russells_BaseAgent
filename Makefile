@@ -81,14 +81,14 @@ spider-lock:      ## Spider: record the data's SHA-256 after unzipping the SQLit
 spider-check:     ## Spider: check the data on disk against evals/spider/data.lock.json
 	$(SPIDER) check
 
-spider-run:       ## run the analyst (SQL tools) over Spider and score it: SPLIT=dev|held_out TAG=v1 [MODEL=gpt-6.2-sol TASKS=local001,... CAP=5 WORKERS=3] or RUN=<folder> to continue
-	uv run python evals/spider/run.py $(if $(RUN),--run $(RUN),--split $(or $(SPLIT),dev) --tag $(or $(TAG),v1) $(if $(MODEL),--model $(MODEL)) $(if $(TASKS),--tasks $(TASKS))) $(if $(CAP),--cap $(CAP)) $(if $(WORKERS),--workers $(WORKERS))
+spider-run:       ## run the analyst (SQL tools) over Spider and score it: SPLIT=dev|held_out TAG=v1 [MODEL=gpt-6.2-sol MCP=1 TASKS=local001,... CAP=5 WORKERS=3] or RUN=<folder> to continue
+	uv run python evals/spider/run.py $(if $(RUN),--run $(RUN),--split $(or $(SPLIT),dev) --tag $(or $(TAG),v1) $(if $(MODEL),--model $(MODEL)) $(if $(filter 1,$(MCP)),--mcp) $(if $(TASKS),--tasks $(TASKS))) $(if $(CAP),--cap $(CAP)) $(if $(WORKERS),--workers $(WORKERS))
 
-spider-round:     ## a dev round: checks, 4 dev runs (TAG=v2 -> v2a..v2d), report, bundle pushed for review [MODEL=... PUSH=0]
+spider-round:     ## a dev round: checks, 4 dev runs (TAG=v2 -> v2a..v2d), report, bundle pushed for review [MODEL=... MCP=1 PUSH=0]
 	@test -n "$(TAG)" || { echo "Give the round: make spider-round TAG=v2"; exit 2; }
 	uv run python evals/spider/rounds.py check
 	@for r in a b c d; do \
-	  $(MAKE) --no-print-directory spider-run SPLIT=dev TAG=$(TAG)$$r $(if $(MODEL),MODEL=$(MODEL)) || exit 1; \
+	  $(MAKE) --no-print-directory spider-run SPLIT=dev TAG=$(TAG)$$r $(if $(MODEL),MODEL=$(MODEL)) $(if $(MCP),MCP=$(MCP)) || exit 1; \
 	done
 	$(MAKE) --no-print-directory spider-bundle TAG=$(TAG) $(if $(PUSH),PUSH=$(PUSH))
 

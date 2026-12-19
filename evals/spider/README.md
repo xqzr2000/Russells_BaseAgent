@@ -112,6 +112,22 @@ the skills commit a run records), as `eval-runs/spider/<round>/` on a branch
 `round.json`, each run's small files and submitted tables (one over 1 MB is left out) and the
 logs of the questions not right in every run. No databases, no held-out run.
 
+### Through the SQLite MCP server (`MCP=1`)
+
+```bash
+make spider-round TAG=mcp MCP=1   # the MCP round: mcpa..mcpd, tools through the MCP server
+make spider-compare A=v4 B=mcp    # should be within noise: the agent sees the same text
+```
+
+With `--mcp` (`MCP=1`), each question starts the SQLite MCP server (`python -m
+baseagent.mcp_servers.sqlite --db ...`) as a child process over stdio, and the analyst's tools
+call it through `McpDatabase` (`analyst/sql_mcp.py`). The server owns the read-only connection
+(authorizer, `query_only`, the per-query deadline); the harness keeps its policy client-side
+(`submit_sql`'s refusals, the column check, the agent's state). Tool outputs are rebuilt from
+the server's JSON, so the agent sees the same text as without MCP
+(`tests/agents/test_analyst_sql_mcp.py` checks every tool both ways). `run.json` records
+`sql_backend`; the scorer still re-runs the submitted SQL directly for the CSV it scores.
+
 ### Pushing a round
 
 The Codespace's own token (`GITHUB_TOKEN`) may only *read* jack-knows-it-all

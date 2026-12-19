@@ -165,6 +165,28 @@ def test_a_dev_run_answers_writes_and_scores(spider2, tmp_path, capsys, monkeypa
     assert "SELECT COUNT(*) AS n FROM customers" in out and "score: 1/3" in out
 
 
+def test_a_run_through_the_mcp_server_answers_the_same(spider2, tmp_path, capsys, monkeypatch):
+    """The MCP round's premise: the same run, direct and through the SQLite MCP server."""
+    pytest.importorskip("mcp")
+    monkeypatch.setattr(run, "QUESTION_SECONDS", 30)
+    lock(spider2)
+    assert run.main(["--split", "dev", "--tag", "d1", "--workers", "2"]) == 0
+    assert run.main(["--split", "dev", "--tag", "m1", "--workers", "2", "--mcp"]) == 0
+    folders = {json.loads((f / "run.json").read_text())["tag"]: f for f in (tmp_path / "runs").iterdir()}
+    assert json.loads((folders["m1"] / "run.json").read_text())["sql_backend"] == "mcp"
+    assert json.loads((folders["d1"] / "run.json").read_text())["sql_backend"] == "direct"
+    keep = ("status", "sql", "rows", "flags", "refusals", "sql_errors", "tables_described", "queries",
+            "stop_reason", "steps")
+
+    def answers(folder):
+        return {r["instance_id"]: {k: r[k] for k in keep} for r in run.read_results(folder)}
+
+    assert answers(folders["m1"]) == answers(folders["d1"])
+    assert ((folders["m1"] / "scores.jsonl").read_text().splitlines()
+            == (folders["d1"] / "scores.jsonl").read_text().splitlines())
+    assert "via MCP" in capsys.readouterr().out
+
+
 def test_the_knowledge_document_comes_with_the_question(spider2):
     example = run.Example("local002", "Shop", "count invoices", "defs.md")
     expected = "count invoices\n\nExternal knowledge (defs.md):\n\nAn invoice is a bill."
