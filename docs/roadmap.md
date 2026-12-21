@@ -1,7 +1,7 @@
 # Roadmap
 
-Updated 2026-12-13. The detailed plan lives in
-[Russell-Study-ML](https://github.com/xqzr2000/Russell-Study-ML#2-order-to-fall-2027);
+Updated 2026-12-20. The detailed plan lives in
+[Russell-Study-ML](https://github.com/xqzr2000/Russell-Study-ML#3-order-to-fall-2027);
 this is the BaseAgent part of it.
 
 ## Goal
@@ -21,7 +21,7 @@ Settings. See the [build log](../showcase/BUILD_LOG.md) for progress.
 | Oct – Nov 2026 | BaseAgent core, Jack, chess coach, Colab T4 runs, knowledge skills | done |
 | Nov 30 – Dec 5 | Close the card-classifier task: last harness fixes, one confirming run | done |
 | Dec 9 – Dec 13 | **DABStep**: a multi-step data-analysis benchmark over documents and tables. 51.1% → 79.3% (mean of two runs) over five versions ([showcase](../showcase/02-dabstep/)) | done |
-| Dec 14 – Mar 28 | **Spider 2.0-Lite**, SQLite part: text-to-SQL with table retrieval. Also the first test of whether the DABStep harness and habits transfer to new data | next |
+| Dec 14 – Mar 28 | **Spider 2.0-Lite**, SQLite part: text-to-SQL with table retrieval. Also the first test of whether the DABStep harness and habits transfer to new data. Rounds v2–v4 and a read-only SQLite MCP round so far | in progress |
 | After Spider, until DABStep's new version is out | **Kaggle Playground**: one tabular competition, done well (fixed CV split, a baseline, one idea per experiment, a final submission) | planned |
 | When released, after Spider | **DABStep, new version**: Jack-v5 runs unchanged first, as an honest score on unseen questions; then improvement rounds on the data analyst | planned |
 | May 3 – Jun 30 | Deploy, monitor, A/B test two harness versions; Jack's recruiter abilities; public URL | committed |
