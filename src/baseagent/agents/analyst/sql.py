@@ -385,13 +385,20 @@ class Database:
         raise ToolError(f"No table named {table!r}. Tables: {', '.join(self.tables())}")
 
     def columns(self) -> dict[str, list[str]]:
-        """Every table's column names (for the column check)."""
+        """Every table's column names (for the column check). A view that no longer runs (its
+        query names a column that doesn't exist) is left out: SQLite can't read its columns."""
         conn = connect_readonly(self.path)
+        found: dict[str, list[str]] = {}
         try:
-            return {name: [r[1] for r in conn.execute(f"PRAGMA table_info({_quote(name)})").fetchall()]
-                    for name in self.tables()}
+            for name in self.tables():
+                try:
+                    rows = conn.execute(f"PRAGMA table_info({_quote(name)})").fetchall()
+                except sqlite3.Error:
+                    continue
+                found[name] = [r[1] for r in rows]
         finally:
             conn.close()
+        return found
 
     def resolve_column(self, table: str, column: str) -> tuple[str, str]:
         """(table, column) by their real names; matching ignores case and quotes."""

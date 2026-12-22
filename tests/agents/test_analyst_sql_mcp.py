@@ -163,3 +163,26 @@ async def test_the_agent_loop_runs_through_mcp_and_close_stops_the_server(tmp_pa
 async def test_connect_needs_the_file(tmp_path):
     with pytest.raises(FileNotFoundError):
         await McpDatabase(Database("x", tmp_path / "missing.sqlite")).connect()
+
+
+@pytest.mark.parametrize("through_mcp", [False, True])
+async def test_a_view_that_no_longer_runs_does_not_block_submitting(tmp_path, db, through_mcp):
+    """Spider's oracle_sql has a view over columns that don't exist: reading its columns fails,
+    and the column check then failed every submit_sql on that database (final held-out run)."""
+    conn = sqlite3.connect(db.path)
+    conn.execute("CREATE VIEW hire_periods AS SELECT ehp.start_date FROM customers ehp")
+    conn.commit()
+    conn.close()
+    source = await McpDatabase(db).connect() if through_mcp else db
+    try:
+        agent = agent_with(tmp_path, source, "ws")
+        agent.state["question"] = "How many customers are there?"
+        result = await sql_module.submit_sql.handler(
+            sql="SELECT COUNT(*) FROM customers", summary="Counted the rows of customers.",
+            ctx=ToolContext(agent, "c"))
+        assert result.end_turn
+        columns = await source.all_columns()
+        assert "hire_periods" not in columns and columns["customers"] == ["CustomerId", "Name", "Country"]
+    finally:
+        if through_mcp:
+            await source.close()
