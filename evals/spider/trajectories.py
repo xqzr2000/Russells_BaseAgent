@@ -1,4 +1,4 @@
-"""Read a Spider round's trajectories: what the analyst did on each dev question, run by run.
+"""Read a Spider round's trajectories: what the analyst did on each question, run by run.
 
     uv run python evals/spider/trajectories.py --round v1                    # every finished dev run of v1
     uv run python evals/spider/trajectories.py runs/spider/<a> runs/spider/<b> --out report.md
@@ -15,8 +15,10 @@ report puts the evidence for every question that wasn't right in every run on on
   the evaluator checks (``condition_cols``), and per run: verdict, tables described, failing
   queries, refusals, the submitted SQL, our table, and the agent's summary.
 
-Dev only. A held-out run is refused: its trajectories stay unread until the final write-up.
-The gold *tables* of dev questions are shown (Spider2's ``evaluation_suite/gold/exec_result``,
+* **Health:** whether our own tools worked, over all the logs (``health.py``).
+
+A held-out run is refused until the held-out set is spent (``held_out.json``): its trajectories
+stay unread until the final result is recorded. The gold *tables* are shown (Spider2's ``evaluation_suite/gold/exec_result``,
 the answers the evaluator compares with); the gold SQL is never read.
 """
 
@@ -122,11 +124,15 @@ def load_run(path: Path) -> Run:
                results=results, scores=scores, finished=finished)
 
 
-def dev_only(runs: list[Run]) -> None:
+def may_read(runs: list[Run]) -> None:
+    """Refuse held-out runs until the held-out set is spent, and a mix of dev and held-out."""
     held = [r.name for r in runs if r.split != "dev"]
-    if held:
+    if held and not spider.held_out_spent():
         raise SystemExit(f"Refused: {', '.join(held)} {'is' if len(held) == 1 else 'are'} not dev. Held-out "
-                         "trajectories stay unread until the final write-up.")
+                         "trajectories stay unread until the final result is recorded and "
+                         "evals/spider/held_out.json says the set is spent.")
+    if held and len(held) < len(runs):
+        raise SystemExit("Refused: dev and held-out runs in one report.")
 
 
 # ---------------------------------------------------------------- gold (dev tables only)
@@ -295,7 +301,8 @@ def question_section(iid: str, runs: list[Run], rate: int, example: dict, rule: 
 
 
 def report(runs: list[Run], spider2: Path) -> str:
-    dev_only(runs)
+    import health  # noqa: PLC0415  (evals/spider/health.py, which reads runs through this module)
+    may_read(runs)
     ids = question_ids(runs)
     examples = {e["instance_id"]: e for e in spider.load_examples(spider2)}
     dbs = {i: examples.get(i, {}).get("db", "?") for i in ids}
@@ -303,7 +310,8 @@ def report(runs: list[Run], spider2: Path) -> str:
     rules = gold_rules(spider2)
     n = len(runs)
     title = runs[0].tag if len({r.tag for r in runs}) == 1 else ", ".join(r.tag for r in runs)
-    out = [f"# Spider trajectories: {title} ({n} dev run{'s' if n != 1 else ''})", ""]
+    out = [f"# Spider trajectories: {title} ({n} {runs[0].split.replace('_', '-')} run{'s' if n != 1 else ''})", ""]
+    out += health.section(health.health(runs))
     out += runs_section(runs) + rate_section(runs, rates, dbs) + tools_section(runs, ids)
     out += ["## Questions not right in every run", ""]
     todo = sorted((i for i in ids if rates[i] < n), key=lambda i: (rates[i], i))
@@ -315,16 +323,18 @@ def report(runs: list[Run], spider2: Path) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Spider dev trajectories, one page per round.")
+    parser = argparse.ArgumentParser(description="Spider trajectories, one page per round.")
     parser.add_argument("runs", nargs="*", type=Path, help="run folders (or use --round)")
     parser.add_argument("--round", help="a round's name: every finished dev run tagged NAME, NAMEr, NAMEa ...")
+    parser.add_argument("--held-out", action="store_true", help="the round's held-out runs, once held-out is spent")
     parser.add_argument("--out", type=Path, help="also write the report here")
     args = parser.parse_args(argv)
     if args.round:
         import rounds  # noqa: PLC0415  (evals/spider/rounds.py)
-        paths = rounds.find_round(args.round)
+        split = "held_out" if args.held_out else "dev"
+        paths = rounds.find_round(args.round, split=split)
         if not paths:
-            print(f"No finished dev run of round {args.round} in {RUNS}.")
+            print(f"No finished {split} run of round {args.round} in {RUNS}.")
             return 1
     else:
         paths = args.runs

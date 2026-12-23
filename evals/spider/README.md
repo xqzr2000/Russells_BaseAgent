@@ -89,6 +89,7 @@ make spider-round TAG=v2          # check, 4 dev runs (v2a..v2d), report, bundle
 make spider-compare A=v1 B=v2     # pass rate per question, and whether the mean moved beyond noise
 make spider-traj ROUND=v2         # the trajectory report alone (runs/spider/trajectories-v2.md)
 make spider-bundle TAG=v1         # bundle a round that was run by hand (v1, v1r, v1c, v1d)
+make spider-health ROUND=v2       # did our own tools work? all logs, one page
 ```
 
 A round's runs are the finished, full dev runs tagged with its name plus at most one letter
@@ -99,11 +100,20 @@ tree, `knowledge/` at its pinned commit, and the data lock.
 question (steady misses first, then flips), tool use, and for every question not right in all
 runs: the question, the gold table(s) with the columns the evaluator checks, and per run the
 verdict, tables described, failing queries, refusals, the submitted SQL, our table and the
-agent's summary. It refuses held-out runs. It shows dev gold *tables* only; the gold SQL is
-never read.
+agent's summary. It starts with the health summary. It refuses held-out runs until the set is
+spent. It shows gold *tables* only; the gold SQL is never read.
+
+**The health summary** (`health.py`) reads *every* log, because the report above leaves out the
+questions that went well. It separates our side (a server or tool failure, the read-only guard, a
+broken check, a second refusal, no answer) from the model's own errors (failing or slow
+queries), says what each `submit_sql` check did, and counts the skills opened. If its first line says
+LOOK FIRST, fix or explain that before reading the score. It works on held-out runs too: until
+the set is spent it prints counts only, with no question, query, or right or wrong.
 
 **The noise threshold** (`spider-compare`): each question counts as a coin with its round's
-pass rate, so a round's mean score varies by `sum p(1-p) / runs`. A change in the mean is
+pass rate, so a round's mean score varies by `sum p(1-p) / (runs - 1)`. Up to Spider v4 this
+divided by `runs`, which made the threshold about 13% too small with four runs and 29% with two;
+no reading changed. With a single run the noise is unknown, and it says so. A change in the mean is
 beyond noise when it is more than twice the standard error of the difference. The questions
 that moved, and a Wilcoxon test on their pass-rate changes, are printed with it.
 
@@ -112,7 +122,19 @@ skills repo, `../jack-knows-it-all` (never BaseAgent's `knowledge/` submodule: t
 the skills commit a run records), as `eval-runs/spider/<round>/` on a branch
 `runs/spider-<round>`, and pushes it; merge it like a PR. It holds the trajectory report,
 `round.json`, each run's small files and submitted tables (one over 1 MB is left out) and the
-logs of the questions not right in every run. No databases, no held-out run.
+logs of the questions not right in every run, without the model's encrypted reasoning (a third of
+a log, and unreadable). No databases.
+
+**Held-out runs** stay out until the set is spent. That is recorded in
+[`held_out.json`](held_out.json), a committed file, so opening held-out is a reviewed decision
+and not a flag on a command. Then the same commands take `SPLIT=held_out`:
+
+```bash
+make spider-health ROUND=final SPLIT=held_out                 # allowed before too: counts only
+make spider-compare A=v1 B=final SPLIT=held_out               # allowed before too: totals only
+make spider-bundle TAG=final SPLIT=held_out                   # -> eval-runs/spider/final-held-out/
+make spider-bundle TAG=fix SPLIT=held_out PARTIAL=1           # a rerun of some questions only
+```
 
 ### Through the SQLite MCP server (`MCP=1`)
 

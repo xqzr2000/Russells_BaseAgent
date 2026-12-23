@@ -1,6 +1,7 @@
 """Spider rounds (evals/spider/rounds.py) and the trajectory report (evals/spider/trajectories.py) on
 fake run folders and a fake Spider2 folder: finding a round's runs, the report's sections, the
-held-out refusal, the noise threshold, and the review bundle pushed to a local git remote.
+held-out refusal until the set is spent, the noise threshold, the health summary, and the review
+bundle pushed to a local git remote.
 No network, no model.
 """
 
@@ -16,6 +17,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "evals"))
 sys.path.insert(0, str(ROOT / "evals" / "spider"))
+import health  # noqa: E402
 import pricing  # noqa: E402
 import rounds  # noqa: E402
 import spider  # noqa: E402
@@ -115,6 +117,17 @@ def runs(tmp_path: Path, monkeypatch) -> Path:
     return root
 
 
+@pytest.fixture
+def not_spent(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(spider, "HELD_OUT", tmp_path / "no_such_file.json")
+
+
+@pytest.fixture
+def spent(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "held_out.json").write_text('{"spent": "2026-12-21"}')
+    monkeypatch.setattr(spider, "HELD_OUT", tmp_path / "held_out.json")
+
+
 def test_find_round_takes_only_the_rounds_full_finished_dev_runs(runs: Path) -> None:
     found = [p.name for p in rounds.find_round("v1")]
     assert found == ["v1-dev-20261217-0525", "v1c-dev-20261217-0610", "v1d-dev-20261217-0620",
@@ -151,10 +164,26 @@ def test_report_puts_steady_misses_first_with_gold_and_ours(runs: Path, spider2:
     assert "never be shown" not in text  # gold SQL is never read
 
 
-def test_report_refuses_held_out_runs(runs: Path, spider2: Path) -> None:
+def test_report_refuses_held_out_runs_until_spent(runs: Path, spider2: Path, not_spent) -> None:
     held = traj.load_run(runs / "v1-held_out-20261217-0538")
     with pytest.raises(SystemExit, match="not dev"):
         traj.report([held], spider2)
+
+
+def test_report_reads_held_out_runs_once_spent_but_never_mixed_with_dev(runs: Path, spider2: Path, spent) -> None:
+    held = traj.load_run(runs / "v1-held_out-20261217-0538")
+    assert "(1 held-out run)" in traj.report([held], spider2)
+    with pytest.raises(SystemExit, match="dev and held-out"):
+        traj.report([held, traj.load_run(runs / "v1-dev-20261217-0525")], spider2)
+
+
+def test_the_committed_marker_says_held_out_is_spent() -> None:
+    assert spider.held_out_spent() == "2026-12-21"
+
+
+def test_find_round_by_split_and_partial_runs(runs: Path) -> None:
+    assert [p.name for p in rounds.find_round("v1", split="held_out")] == ["v1-held_out-20261217-0538"]
+    assert "smoke-dev-20261216-0300" in [p.name for p in rounds.find_round("v1", partial=True)]
 
 
 def test_report_warns_when_runs_are_on_different_code(tmp_path: Path, spider2: Path) -> None:
@@ -170,8 +199,21 @@ def test_compare_same_round_is_within_noise(runs: Path) -> None:
     c = rounds.compare(v1, v1)
     assert c["difference"] == 0 and not c["beyond_noise"] and c["gained"] == c["lost"] == []
     # noise from the pass rates: local002 at 2/4 and local004 at 1/4 vary, the others don't
-    expected = (2 * (0.5 * 0.5 + 0.25 * 0.75) / 4) ** 0.5
+    expected = (2 * (0.5 * 0.5 + 0.25 * 0.75) / 3) ** 0.5  # over runs - 1
     assert c["noise_se"] == round(expected, 2)
+
+
+def test_one_run_has_no_measurable_noise(runs: Path) -> None:
+    one = [traj.load_run(runs / "v1-dev-20261217-0525")]
+    c = rounds.compare(one, rounds.load_round("v10"))
+    assert c["difference"] == 1 and c["threshold"] is None and not c["beyond_noise"]
+    assert "noise unknown" in rounds.compare_text("a", "b", c)
+
+
+def test_compare_without_details_names_no_question(runs: Path) -> None:
+    v1 = rounds.load_round("v1")
+    text = rounds.compare_text("v1", "v10", rounds.compare(v1, rounds.load_round("v10")), details=False)
+    assert "Questions better: 3, worse: 0" in text and "local" not in text
 
 
 def test_compare_counts_moved_questions_and_noise(runs: Path) -> None:
@@ -221,6 +263,101 @@ def test_bundle_pushes_the_round_to_a_branch(runs: Path, spider2: Path, skills_r
     assert not any("held_out" in f or "v10" in f for f in files)
     record = json.loads(git("show", f"origin/runs/spider-v1:{base}round.json", cwd=skills_repo))
     assert record["pass_rate"] == {"local001": "4/4", "local002": "2/4", "local003": "0/4", "local004": "1/4"}
+
+
+def test_bundled_logs_leave_out_the_encrypted_reasoning(runs: Path, spider2: Path, skills_repo: Path) -> None:
+    log = runs / "v1-dev-20261217-0525" / "logs" / "local003.1.json"
+    data = json.loads(log.read_text())
+    data["history"] = [{"role": "assistant", "content": "é", "response_items": [
+        {"type": "reasoning", "id": "rs_1", "encrypted_content": "gAAAA"}]}]
+    log.write_text(json.dumps(data))
+    rounds.bundle("v1", skills_repo, push=False, spider2=spider2)
+    kept = json.loads(git("show", "runs/spider-v1:eval-runs/spider/v1/v1-dev-20261217-0525/logs/local003.1.json",
+                          cwd=skills_repo))
+    assert kept["events"] == data["events"]
+    assert kept["history"][0]["response_items"] == [{"type": "reasoning", "id": "rs_1"}]
+    assert "gAAAA" in log.read_text()  # the run's own log is untouched
+
+
+def test_bundle_takes_held_out_only_once_spent(runs: Path, spider2: Path, skills_repo: Path, tmp_path: Path,
+                                               monkeypatch) -> None:
+    monkeypatch.setattr(spider, "HELD_OUT", tmp_path / "held_out.json")
+    with pytest.raises(SystemExit, match="not dev"):
+        rounds.bundle("v1", skills_repo, push=False, spider2=spider2, split="held_out")
+    (tmp_path / "held_out.json").write_text('{"spent": "2026-12-21"}')
+    out = rounds.bundle("v1", skills_repo, push=False, spider2=spider2, split="held_out")
+    assert "runs/spider-v1-held-out" in out and "Health:" in out
+    record = json.loads(git("show", "runs/spider-v1-held-out:eval-runs/spider/v1-held-out/round.json", cwd=skills_repo))
+    assert record["split"] == "held_out" and len(record["runs"]) == 1
+
+
+# ---------------------------------------------------------------- the health summary
+
+def submit(iid_events: list[dict], sql: str, error: str | None) -> None:
+    iid_events += [{"type": "tool_start", "name": "submit_sql", "arguments": json.dumps({"sql": sql})},
+                   {"type": "tool_end", "name": "submit_sql", "is_error": error is not None, "content": error or "ok"}]
+
+
+def run_with(root: Path, events: dict[str, list[dict]], scores: dict[str, int], **result) -> traj.Run:
+    folder = make_run(root, "v9-dev-1", "v9", scores)
+    for iid, evs in events.items():
+        (folder / "logs" / f"{iid}.1.json").write_text(json.dumps({"events": evs}))
+    if result:
+        rows = [json.loads(line) | result for line in (folder / "results.jsonl").read_text().splitlines()]
+        (folder / "results.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return traj.load_run(folder)
+
+
+def test_health_tells_our_failures_from_the_models_errors(tmp_path: Path) -> None:
+    errors = {"local001": ("submit_sql", "Error: The database server failed: Error executing tool columns"),
+              "local002": ("run_sql", "Error: not allowed: the database is read-only, and only SELECT queries run"),
+              "local003": ("run_sql", "Error: Error: no such column: rowid"),
+              "local004": ("profile_column", "Error: OperationalError: disk I/O error")}
+    run = run_with(tmp_path, {i: [{"type": "tool_end", "name": n, "is_error": True, "content": c}]
+                              for i, (n, c) in errors.items()}, dict.fromkeys(errors, 0))
+    h = health.health([run])
+    assert h.ours == {"the database server failed": 1, "the read-only guard refused a query": 1, "a tool crashed": 1}
+    assert h.models == {"other `run_sql` errors": 1}
+    assert "LOOK FIRST" in health.verdict(h) and "3 problems" in health.verdict(h)
+
+
+def test_health_counts_unanswered_questions_missing_logs_and_failed_checks(tmp_path: Path) -> None:
+    run = run_with(tmp_path, {"local001": []}, {"local001": 0}, status="no_answer",
+                   flags=["column check failed (RuntimeError)"])
+    (run.path / "logs" / "local001.1.json").unlink()
+    assert set(health.health([run]).ours) == {"no answer", "no log", "a check failed (the answer went through)"}
+
+
+def test_health_follows_what_each_check_did(tmp_path: Path) -> None:
+    column = ("Error: Answer not accepted yet: the question names 'loss rate', and t.loss_rate matches it, but the "
+              "query doesn't use loss_rate.")
+    kept: list[dict] = [{"type": "tool_start", "name": "invoke_skill", "arguments": '{"name": "answer-table-shape"}'}]
+    submit(kept, "SELECT 1", column)
+    submit(kept, "select  1;", None)  # the same query, written another way
+    changed: list[dict] = []
+    submit(changed, "SELECT 1", "Error: Answer not accepted yet: the query returns 2,000 rows. Check whether ...")
+    submit(changed, "SELECT 2", None)
+    twice: list[dict] = []
+    submit(twice, "SELECT 1", column)
+    submit(twice, "SELECT 2", column)
+    run = run_with(tmp_path, {"local001": kept, "local002": changed, "local003": twice},
+                   {"local001": 1, "local002": 0, "local003": 0})
+    h = health.health([run])
+    assert h.checks["many rows"] == {"asked": 1, "changed": 1, "wrong": 1}
+    assert h.checks["column check"]["asked"] == 2 and h.checks["column check"]["same"] == 1
+    assert h.ours == {"a question refused more than once": 1}
+    assert h.skills == {"answer-table-shape": 1} and h.no_skill == 2
+
+
+def test_health_of_unspent_held_out_runs_is_counts_only(runs: Path, not_spent, capsys) -> None:
+    assert health.main(["v1", "--held-out"]) == 0
+    text = capsys.readouterr().out
+    assert "in 4 logs" in text and "local0" not in text and "Right / wrong" not in text
+
+
+def test_report_shows_the_health_first(runs: Path, spider2: Path) -> None:
+    text = traj.report(rounds.load_round("v1"), spider2)
+    assert text.index("## Health") < text.index("## Runs")
 
 
 def test_bundle_refuses_the_knowledge_submodule_and_a_dirty_clone(runs: Path, spider2: Path, skills_repo: Path) -> None:
