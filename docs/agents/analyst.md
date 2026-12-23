@@ -55,10 +55,12 @@ other database file (a held-out one) is reachable.
 
 `submit_sql` runs the query and refuses it every time it fails (a failing query can't be the
 answer), and once when it returns no rows or more than 1,000, or uses the real current date
-(`'now'`, `CURRENT_DATE`, `date()` with no date: the database is a snapshot). One refusal per
-question in all; submitting the same query again is accepted and flagged. Before submitting,
-the prompt has the agent check the result: an entity column, every asked value, the number
-behind any ranking or label, and the question's grouping keys.
+(`'now'`, `CURRENT_DATE`, `date()` with no date: the database is a snapshot), or leaves out a
+column the question names (the column check). If the column check itself fails, the answer
+goes through and is flagged. One refusal per question in all; submitting the same query again
+is accepted and flagged. Before submitting, the prompt has the agent check the result: an
+entity column, every asked value, the number behind any ranking or label, and the question's
+grouping keys.
 
 The knowledge skills can be switched off with `use_skills=False` (the Spider v1 baseline) or
 limited to some areas with `skill_areas` (Spider v2 on: `["sql"]`, so the DABStep rule-table

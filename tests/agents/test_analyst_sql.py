@@ -83,6 +83,26 @@ def test_schema_pragmas_and_ctes_still_run(db_path):
     assert run_query(db_path, cte).rows == [(12.5,)]
 
 
+@pytest.mark.parametrize("sql, rows", [
+    # On SQLite 3.40 the first use of a table function on a connection was refused ("read-only").
+    ("SELECT name FROM pragma_table_info('customers') ORDER BY cid LIMIT 1", [("CustomerId",)]),
+    ("SELECT COUNT(*) FROM pragma_foreign_key_list('customers')", [(0,)]),
+    ("SELECT value FROM json_each('[7, 8]')", [(7,), (8,)]),
+])
+def test_table_functions_that_only_read_run(db_path, sql, rows):
+    result = run_query(db_path, sql)
+    assert result.error is None and result.rows == rows
+
+
+@pytest.mark.parametrize("sql", [
+    "UPDATE sqlite_master SET sql = ''",
+    "PRAGMA writable_schema = ON",
+    "SELECT * FROM pragma_journal_mode",  # a table function outside the list
+])
+def test_loading_table_functions_leaves_the_guard_as_strict(db_path, sql):
+    assert not run_query(db_path, sql).ok
+
+
 def test_one_statement_at_a_time(db_path):
     result = run_query(db_path, "SELECT 1; SELECT 2")
     assert not result.ok and "one statement" in result.error
@@ -285,6 +305,46 @@ def test_short_words_and_one_word_columns_are_not_names():
     question = "How many legislators by the day of the month, and their name?"  # 'of' in day_of_month
     assert column_hints(question, "SELECT date, COUNT(*) FROM legislation_date_dim GROUP BY 1", dims) == []
     assert column_hints("", "SELECT 1", OLIST) == []
+
+
+VEG = {"loss_rates": ["item_code", "item_name", "loss_rate_%"], "sales": ["item_code", "Unit Price", "qty"]}
+
+
+@pytest.mark.parametrize("sql", [  # held-out local284, local285: asked about a column in use
+    'SELECT AVG("loss_rate_%") FROM loss_rates',
+    "SELECT AVG(l.`loss_rate_%`) FROM loss_rates l",
+    "SELECT AVG([Loss_Rate_%]) FROM loss_rates",
+])
+def test_a_quoted_name_with_other_characters_counts_as_used(sql):
+    assert column_hints("What is the average loss rate?", sql, VEG) == []
+
+
+def test_a_quoted_name_left_unused_is_still_noticed():
+    [hint] = column_hints("What is the average loss rate?", "SELECT COUNT(*) FROM loss_rates", VEG)
+    assert "loss_rates.loss_rate_%" in hint
+    [hint] = column_hints("Total by unit price", 'SELECT SUM(qty) FROM sales', VEG)
+    assert "sales.Unit Price" in hint
+    assert column_hints("Total by unit price", 'SELECT "Unit Price", SUM(qty) FROM sales GROUP BY 1', VEG) == []
+
+
+async def test_a_failing_column_check_lets_the_answer_through(tmp_path, db_path, monkeypatch):
+    async def broken(self):
+        raise RuntimeError("no columns today")
+    monkeypatch.setattr(Database, "all_columns", broken)
+    agent = sql_agent(tmp_path, db_path)
+    agent.state["question"] = "How many customers are there?"
+    await submit(agent, "SELECT COUNT(*) FROM customers")
+    assert agent.state["submission"]["flags"] == ["column check failed (RuntimeError)"]
+
+
+async def test_the_other_checks_still_ask_when_the_column_check_fails(tmp_path, db_path, monkeypatch):
+    async def broken(self):
+        raise RuntimeError("no columns today")
+    monkeypatch.setattr(Database, "all_columns", broken)
+    agent = sql_agent(tmp_path, db_path)
+    agent.state["question"] = "Which customers are in France?"
+    with pytest.raises(ToolError, match="no rows"):
+        await submit(agent, "SELECT Name FROM customers WHERE Country = 'FR'")
 
 
 async def test_the_column_check_asks_once_then_flags(tmp_path, db_path):

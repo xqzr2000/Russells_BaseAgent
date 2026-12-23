@@ -18,7 +18,9 @@ Used with ``tools="sql"`` (``AnalystSettings``), first for Spider 2.0-Lite's SQL
     can't block a right answer forever). One refusal per question in all.
   - the column check (Spider v4): a column the question names word for word that the query
     doesn't use, or records dated by one event while the question names another that a date
-    column records, is asked about once in the same way (``column_hints``).
+    column records, is asked about once in the same way (``column_hints``). If the check itself
+    fails, the submission goes through and is flagged: a broken check says nothing about the
+    answer (Spider's final held-out run, where it blocked every answer on one database).
 
 The connection can only read: the file is opened with ``mode=ro``, ``query_only`` is on, and
 an authorizer refuses ATTACH (which could open another database file, such as a held-out
@@ -88,6 +90,7 @@ DATE_WORDS = {"date", "time", "timestamp", "datetime", "dt", "at", "day", "week"
 MIN_EVENT_CHARS = 4  # an event word ("delivered") is longer than "of", "in" or "by"
 # Words that say nothing about which column is meant on their own.
 GENERIC_WORDS = {"id", "key", "code", "name", "value", "number", "num", "no", "type"}
+PLAIN_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")  # a column name SQL can use without quotes
 
 
 def stem(word: str) -> str:
@@ -141,7 +144,12 @@ def column_hints(question: str, sql: str, columns: dict[str, list[str]]) -> list
         return []
     q_words = text_words(question)
     q_text, q_set = f" {' '.join(q_words)} ", set(q_words)
-    used = {w.lower() for w in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", sql_code(sql))}
+    code = sql_code(sql).lower()
+    used = set(re.findall(r"[a-z_][a-z0-9_]*", code))
+    # A name with other characters ("loss_rate_%", "Order Date") is one quoted name in the query,
+    # not one word. Looked up as text: at worst it is found by accident, and nothing is asked.
+    used |= {c.lower() for cols in columns.values() for c in cols
+             if not PLAIN_NAME.fullmatch(c) and c.lower() in code}
     entity = {w for table in columns for w in name_words(table)}  # customer, order, seller ...
     hints: list[str] = []
 
@@ -190,6 +198,8 @@ READ_PRAGMAS = {"table_info", "table_xinfo", "index_list", "index_info", "index_
                 "foreign_key_list", "table_list"}
 _READ_ACTIONS = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION,
                  sqlite3.SQLITE_RECURSIVE}
+# SQLite's built-in table functions that only read: pragma_table_info('t'), json_each(...).
+_TABLE_FUNCTIONS = [*(f"pragma_{name}" for name in sorted(READ_PRAGMAS)), "json_each", "json_tree"]
 
 
 def _authorize(action: int, arg1: str | None, arg2: str | None, db: str | None, trigger: str | None) -> int:
@@ -208,8 +218,22 @@ def connect_readonly(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(f"file:{path.resolve().as_posix()}?mode=ro", uri=True,
                            check_same_thread=False)
     conn.execute("PRAGMA query_only = ON")
+    _load_table_functions(conn)
     conn.set_authorizer(_authorize)
     return conn
+
+
+def _load_table_functions(conn: sqlite3.Connection) -> None:
+    """Use each built-in table function once, before the authorizer is set. On first use, some
+    SQLite versions (3.40, in the Codespace) ask the authorizer for an update of
+    ``sqlite_master`` while they set the function up, though nothing is written. The authorizer
+    refuses that, so the query failed. Once set up they only read, and the authorizer stays as
+    strict as it was."""
+    for name in _TABLE_FUNCTIONS:
+        try:
+            conn.execute(f"SELECT 1 FROM {name} LIMIT 0").fetchall()
+        except sqlite3.Error:
+            continue  # not in this SQLite: a query that uses it gets SQLite's own message
 
 
 @dataclass
@@ -665,7 +689,13 @@ async def submit_sql(sql: str, summary: str, ctx: ToolContext = None) -> ToolRes
                         "durations and 'recent' from its own dates (e.g. its latest date) or a "
                         "date the question gives")
     question = agent.state.get("question", "")
-    hints = column_hints(question, sql, await db.all_columns()) if question else []
+    hints: list[str] = []
+    check_error = ""
+    if question:
+        try:
+            hints = column_hints(question, sql, await db.all_columns())
+        except Exception as error:  # the query ran: a broken check must not block the answer
+            check_error = type(error).__name__
     for hint in hints:
         problems.append(hint + ". Check which column the question means")
     refusals = agent.state.get("refusals", 0)
@@ -682,6 +712,8 @@ async def submit_sql(sql: str, summary: str, ctx: ToolContext = None) -> ToolRes
         flags.append("uses the current date")
     if hints:
         flags.append("column check")
+    if check_error:
+        flags.append(f"column check failed ({check_error})")
     agent.state["submission"] = {
         "sql": sql.strip(), "summary": summary.strip(), "flags": flags, "refusals": refusals,
         "rows": result.total, "more_rows": result.more, "columns": result.columns,
