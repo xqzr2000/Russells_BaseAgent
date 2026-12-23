@@ -27,7 +27,9 @@ random order (seed 20261214) join **dev** while dev has at most 45 questions; th
 
 - Dev: iterate freely: read trajectories, fix tools and skills.
 - Held-out: run at the baseline and at the end, twice each. Reports show totals only; nobody
-  reads held-out trajectories before the final write-up.
+  reads held-out trajectories before the final write-up. **Spent on 2026-12-21**: the final runs are
+  done, their logs have been read, and a new score on these questions would not be a held-out
+  score. Results: [`showcase/03-spider/`](../../showcase/03-spider/).
 
 ## Rules
 
