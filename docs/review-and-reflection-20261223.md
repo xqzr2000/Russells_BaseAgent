@@ -9,9 +9,9 @@ and what we expect next, written down before we can know.
 
 | Task | What it shows | What it doesn't show |
 | --- | --- | --- |
-| [01 Card classifier](01-card-cnn/) | The agent can deliver a finished piece of work once the harness checks each stage | A more accurate model: accuracy moved within its noise |
-| [02 DABStep](02-dabstep/) | We can improve an agent and measure it: 51% → 79% | That it holds on new questions. Every run used the same 450 |
-| [03 Spider 2.0-Lite](03-spider/) | We can test whether a gain is real: 78% → 89% on dev, not shown on new databases | That there was no gain there. A small one would look the same |
+| [01 Card classifier](../showcase/01-card-cnn/) | The agent can deliver a finished piece of work once the harness checks each stage | A more accurate model: accuracy moved within its noise |
+| [02 DABStep](../showcase/02-dabstep/) | We can improve an agent and measure it: 51% → 79% | That it holds on new questions. Every run used the same 450 |
+| [03 Spider 2.0-Lite](../showcase/03-spider/) | We can test whether a gain is real: 78% → 89% on dev, not shown on new databases | That there was no gain there. A small one would look the same |
 
 We can build, we can improve, and we can now tell when an improvement isn't proven.
 

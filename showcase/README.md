@@ -27,7 +27,7 @@ Pick a task you're interested in and open its folder:
 | `scores-dev.csv`, `scores-held-out.csv`, `figures/` | Task 03: right or wrong for every question in every run, and the script that computes the page's numbers and chart from them |
 
 [`BUILD_LOG.md`](BUILD_LOG.md) is the dated history of the whole project and links each
-task. [`REFLECTION.md`](REFLECTION.md) looks back over the first three tasks, with a dated prediction
+task. [A reflection](../docs/review-and-reflection-20261223.md) looks back over the first three tasks, with a dated prediction
 for DABStep's next version.
 
 ## Earlier work this builds on

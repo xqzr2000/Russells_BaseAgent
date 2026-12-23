@@ -23,7 +23,7 @@ Settings. See the [build log](../showcase/BUILD_LOG.md) for progress.
 | Dec 9 – Dec 13 | **DABStep**: a multi-step data-analysis benchmark over documents and tables. 51.1% → 79.3% (mean of two runs) over five versions ([showcase](../showcase/02-dabstep/)) | done |
 | Dec 14 – Dec 23 | **Spider 2.0-Lite**, SQLite part: text-to-SQL, with a held-out set of databases the agent never saw. Dev 78% → 89% over four versions; the gain is not shown to carry over to the new databases ([showcase](../showcase/03-spider/)) | done |
 | Next, until DABStep's new version is out | **Kaggle Playground**: one tabular competition, done well (fixed CV split, a baseline, one idea per experiment, a final submission) | planned |
-| When released | **DABStep, new version**: v1, v5 without its skills, and v5, twice each and unchanged, on questions none of them has seen ([plan and prediction](../showcase/REFLECTION.md)); then improvement rounds on the data analyst | planned |
+| When released | **DABStep, new version**: v1, v5 without its skills, and v5, twice each and unchanged, on questions none of them has seen ([plan and prediction](review-and-reflection-20261223.md)); then improvement rounds on the data analyst | planned |
 | May 3 – Jun 30 | Deploy, monitor, A/B test two harness versions; Jack's recruiter abilities; public URL | committed |
 
 Russell has about 3 hours a week, so a few tasks done well beat many done fast.
