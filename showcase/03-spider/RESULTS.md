@@ -144,11 +144,29 @@ Four of the five misses expected more from our fixes, or from a better model, th
 
 ## What I learned
 
-*To be written by Russell.*
+*Russell drafted, Claude polished, written when the task closed.*
 
-<!-- Prompts, delete when written:
-- What did you expect the held-out score to be, and what did you think when it came back?
-- Which decision of yours mattered most (the split by database, pausing to fix and rerun, freezing v4, dropping schema search)?
-- What would you do differently from the first day?
-- What does this change about how you'd trust an agent's benchmark score?
--->
+I build BaseAgent to show future employers that I can design an experiment and build the tools to
+carry it out. It isn't a startup idea, and we aren't trying to replace human analysts. But it would
+be great to have this agent do the kind of work my data science program trained me for.
+
+To show that our development improves the agent, we decided to use public benchmarks. The absolute
+score is not what we are chasing; the improvement across versions is. And the agent did one thing
+that I, as a human analyst, can't count on myself to do: keep a skill and get the same task right the
+next time. I might not remember the lesson, or fix it on the next task.
+
+On the held-out questions we couldn't repeat the improvement, so the result there is not convincing.
+The progress still has value. With the skills we write, the agent is able to learn and improve. That
+is encouraging, and it makes the agent a helper I want in my own future work.
+
+Two things put this result in context. We developed the analyst through DABStep, so it was already on
+a stronger base when it started Spider. And DABStep had no held-out set, so that improvement still
+has to be checked, when its next version is out. I expect a score below 79% there. If v5 beats v1 on
+the new questions, I can say the development worked.
+
+The decision I'm most glad about is splitting the questions by database before the first run. That
+comes from my data science training.
+
+If I started again, I'd put more of the questions into dev and fewer into held-out. A small
+improvement on the held-out set doesn't prove much, and part of those questions could have helped us
+improve the agent instead.

@@ -42,7 +42,7 @@ All the runs together cost about $5.40 in model tokens, $2.48 of it for the two 
 | --- | --- |
 | [`TASK.md`](TASK.md) | The benchmark, why this task, the split, and the rules we kept |
 | [`HARNESS.md`](HARNESS.md) | What we built so the agent could do it, each change with the failure it answered and its PR |
-| [`RESULTS.md`](RESULTS.md) | Every run, the predictions scored, the crash, why the held-out answers moved, and what the evidence does not show |
+| [`RESULTS.md`](RESULTS.md) | Every run, the predictions scored, the crash, why the held-out answers moved, what the evidence does not show, and what I learned |
 | [`scores-dev.csv`](scores-dev.csv), [`scores-held-out.csv`](scores-held-out.csv) | Right or wrong for every question in every run. The 8 rerun questions have their own columns |
 | [`figures/make.py`](figures/make.py) | Computes every score, difference and noise level here from those two files, and draws the chart |
 

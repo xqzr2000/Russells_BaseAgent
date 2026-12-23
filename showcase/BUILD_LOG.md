@@ -16,7 +16,9 @@ Newest first. Task entries link their folder; PR numbers link the code.
 - The SQL tools moved behind a read-only SQLite MCP server with no change in the score
   ([#63](https://github.com/xqzr2000/Russells_BaseAgent/pull/63)).
 - Schema search (RAG) was dropped: no dev miss was a wrong table, and no database has more than 38 tables.
-- → [03-spider](03-spider/)
+- Review tooling for the next benchmark: a health summary over every log, and a stricter noise estimate
+  ([#68](https://github.com/xqzr2000/Russells_BaseAgent/pull/68)).
+- → [03-spider](03-spider/), and a [reflection](REFLECTION.md) on the first three tasks.
 
 ## 2026-12-13 · DABStep closed: v5, run twice
 
