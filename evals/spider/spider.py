@@ -55,6 +55,7 @@ EVALUATOR = f"{LITE}/evaluation_suite/evaluate.py"
 
 SPLIT = HERE / "split.json"
 LOCK = HERE / "data.lock.json"
+HELD_OUT = HERE / "held_out.json"  # when the held-out set was spent, and why
 DEV_TARGET = 45
 SEED = 20261214  # the day the rule was fixed
 
@@ -112,6 +113,13 @@ def make_split(examples: list[dict], dev_target: int = DEV_TARGET, seed: int = S
 
 def load_split(path: Path = SPLIT) -> dict:
     return json.loads(path.read_text())
+
+
+def held_out_spent(path: Path | None = None) -> str | None:
+    """The date the held-out set was spent, or None while its logs must stay unread. The file is
+    committed, so opening held-out is a reviewed decision, not a flag on a command."""
+    path = path or HELD_OUT
+    return json.loads(path.read_text()).get("spent") if path.exists() else None
 
 
 def sha256(path: Path) -> str:

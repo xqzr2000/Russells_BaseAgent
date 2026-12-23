@@ -4,6 +4,7 @@
     uv run python evals/spider/rounds.py list v1               # the finished dev runs of round v1
     uv run python evals/spider/rounds.py compare v1 v2         # round against round, question by question
     uv run python evals/spider/rounds.py bundle v1 [--repo ../jack-knows-it-all] [--no-push]
+    uv run python evals/spider/rounds.py compare v1 final --held-out   # the held-out runs of two rounds
 
 **A round** is one version run several times on dev with nothing changed between the runs
 (four since v1: docs ``baseagent-spider-plan``). Its runs are the finished, full dev runs whose
@@ -13,16 +14,22 @@ tag is the round's name plus at most one letter: round ``v1`` is v1, v1r, v1c, v
 **compare** pairs two rounds by question: each question's pass rate (right in k of n runs)
 in each round, the questions that moved, and whether the mean score moved beyond noise. The
 noise is computed from the pass rates, treating each question as a coin with its round's
-pass rate: a run's score varies by ``sum p(1-p)``, a round's mean by that over n. The gain is
-beyond noise when it is more than twice the standard error of the difference (about 95%).
-A Wilcoxon signed-rank test on the per-question pass-rate changes is printed too.
+pass rate: a round's mean varies by ``sum p(1-p) / (n - 1)``. (n - 1, not n: a pass rate estimated
+from a few runs understates its own spread. Up to Spider v4 this divided by n, a threshold about
+13% too small with four runs and 29% with two.) The gain is beyond noise when it is more than
+twice the standard error of the difference (about 95%). One run has no measurable noise, so a
+comparison with one says so instead of calling every difference real. A Wilcoxon signed-rank
+test on the per-question pass-rate changes is printed too. On held-out runs that aren't spent
+only totals and counts are printed, no question.
 
 **bundle** copies a round into the skills repo for review, as ``eval-runs/spider/<round>/``
 on a branch ``runs/spider-<round>``, and pushes it (Russell merges it like a PR). It holds
 the trajectory report, each run's small files (run.json, summary, results, scores, submitted
-SQL and tables) and the logs of the questions not right in every run. It is never written
-into BaseAgent's ``knowledge/`` submodule (that would move the skills a run records) and never
-takes a held-out run.
+SQL and tables) and the logs of the questions not right in every run, without the model's
+encrypted reasoning (a third of a log, and unreadable). The report's health summary covers all
+the logs. It is never written into BaseAgent's ``knowledge/`` submodule (that would move the
+skills a run records). A held-out round (``--held-out``) is taken only once the held-out set is
+spent (``held_out.json``), and goes into ``<round>-held-out/``.
 """
 
 from __future__ import annotations
@@ -38,6 +45,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import health  # noqa: E402
 import spider  # noqa: E402
 import trajectories as traj  # noqa: E402
 
@@ -53,27 +61,29 @@ def round_tag(name: str) -> re.Pattern:
     return re.compile(rf"^{re.escape(name)}[a-z]?$")
 
 
-def find_round(name: str, runs_root: Path | None = None) -> list[Path]:
-    """The finished, full dev runs of round ``name``, oldest first."""
+def find_round(name: str, runs_root: Path | None = None, split: str = "dev",
+               partial: bool = False) -> list[Path]:
+    """The finished, full runs of round ``name`` on ``split``, oldest first. ``partial`` also takes
+    runs on some questions only (a rerun after a crash, a smoke run)."""
     root = runs_root or traj.RUNS
     pattern = round_tag(name)
     found = []
     for meta_path in sorted(root.glob("*/run.json")):
         meta = json.loads(meta_path.read_text())
-        if meta.get("split") != "dev" or not pattern.match(meta.get("tag", "")):
+        if meta.get("split") != split or not pattern.match(meta.get("tag", "")):
             continue
-        if meta.get("tasks") or meta.get("limit"):
-            continue  # a smoke run on some questions
+        if not partial and (meta.get("tasks") or meta.get("limit")):
+            continue  # a run on some questions
         if traj.load_run(meta_path.parent).finished:
             found.append(meta_path.parent)
     return found
 
 
-def load_round(name: str, runs_root: Path | None = None) -> list[traj.Run]:
-    runs = [traj.load_run(p) for p in find_round(name, runs_root)]
+def load_round(name: str, runs_root: Path | None = None, split: str = "dev",
+               partial: bool = False) -> list[traj.Run]:
+    runs = [traj.load_run(p) for p in find_round(name, runs_root, split, partial)]
     if not runs:
-        raise SystemExit(f"No finished dev run of round {name} in {runs_root or traj.RUNS}.")
-    traj.dev_only(runs)
+        raise SystemExit(f"No finished {split} run of round {name} in {runs_root or traj.RUNS}.")
     return runs
 
 
@@ -86,8 +96,9 @@ def rates(runs: list[traj.Run]) -> dict[str, float]:
 
 
 def mean_variance(p: dict[str, float], n: int) -> float:
-    """Variance of the round's mean score, each question a coin with its pass rate."""
-    return sum(x * (1 - x) for x in p.values()) / n
+    """Variance of the round's mean score, each question a coin with its pass rate, estimated from
+    ``n`` runs. Infinite for one run: its spread can't be known."""
+    return sum(x * (1 - x) for x in p.values()) / (n - 1) if n > 1 else math.inf
 
 
 def compare(a: list[traj.Run], b: list[traj.Run]) -> dict:
@@ -101,8 +112,9 @@ def compare(a: list[traj.Run], b: list[traj.Run]) -> dict:
     result = {
         "a": {"runs": [r.name for r in a], "scores": [r.score for r in a], "mean": round(mean_a, 2)},
         "b": {"runs": [r.name for r in b], "scores": [r.score for r in b], "mean": round(mean_b, 2)},
-        "questions": len(ids), "difference": round(diff, 2), "noise_se": round(se, 2),
-        "threshold": round(2 * se, 2),
+        "questions": len(ids), "difference": round(diff, 2),
+        "noise_se": round(se, 2) if math.isfinite(se) else None,
+        "threshold": round(2 * se, 2) if math.isfinite(se) else None,
         "beyond_noise": bool(se > 0 and abs(diff) > 2 * se) or (se == 0 and diff != 0),
         "gained": [(i, x, y) for i, x, y in moved if y > x],
         "lost": [(i, x, y) for i, x, y in moved if y < x],
@@ -118,7 +130,8 @@ def compare(a: list[traj.Run], b: list[traj.Run]) -> dict:
     return result
 
 
-def compare_text(name_a: str, name_b: str, c: dict) -> str:
+def compare_text(name_a: str, name_b: str, c: dict, details: bool = True) -> str:
+    """``details=False`` (held-out, not spent) counts the questions that moved without naming them."""
     na, nb = len(c["a"]["runs"]), len(c["b"]["runs"])
 
     def rate(x: float, n: int) -> str:
@@ -126,9 +139,13 @@ def compare_text(name_a: str, name_b: str, c: dict) -> str:
 
     lines = [f"{name_a}: {c['a']['scores']} mean {c['a']['mean']} ({na} runs)",
              f"{name_b}: {c['b']['scores']} mean {c['b']['mean']} ({nb} runs)",
-             f"Difference {c['difference']:+} of {c['questions']} questions; noise (SE) {c['noise_se']}, "
-             f"threshold ±{c['threshold']}: {'BEYOND' if c['beyond_noise'] else 'within'} noise"
+             f"Difference {c['difference']:+} of {c['questions']} questions; "
+             + ("noise unknown: a round needs at least two runs" if c["threshold"] is None else
+                f"noise (SE) {c['noise_se']}, threshold ±{c['threshold']}: "
+                f"{'BEYOND' if c['beyond_noise'] else 'within'} noise")
              + (f"; Wilcoxon p = {c['wilcoxon_p']}" if c["wilcoxon_p"] is not None else "")]
+    if not details:
+        return "\n".join([*lines, f"Questions better: {len(c['gained'])}, worse: {len(c['lost'])}"])
     for label, items in (("Gained", c["gained"]), ("Lost", c["lost"])):
         lines.append(f"{label} ({len(items)}): " + (", ".join(
             f"{i} {rate(x, na)}→{rate(y, nb)}" for i, x, y in items) or "none"))
@@ -160,6 +177,13 @@ def check(root: Path = ROOT) -> list[str]:
 
 # ---------------------------------------------------------------- bundling a round for review
 
+def readable(value):
+    """A log without the model's encrypted reasoning, which only the API can use."""
+    if isinstance(value, dict):
+        return {k: readable(v) for k, v in value.items() if k != "encrypted_content"}
+    return [readable(v) for v in value] if isinstance(value, list) else value
+
+
 def copy_run(run: traj.Run, dest: Path, logs_for: set[str]) -> list[str]:
     """Copy one run's small files and the logs of ``logs_for``. Returns what was left out."""
     left_out = []
@@ -179,14 +203,16 @@ def copy_run(run: traj.Run, dest: Path, logs_for: set[str]) -> list[str]:
     (dest / "logs").mkdir()
     for iid in sorted(logs_for):
         for log in sorted((run.path / "logs").glob(f"{iid}.*.json")):
-            shutil.copy2(log, dest / "logs" / log.name)
+            content = readable(json.loads(log.read_text(encoding="utf-8")))
+            (dest / "logs" / log.name).write_text(json.dumps(content, indent=2, ensure_ascii=False) + "\n",
+                                                  encoding="utf-8")
     return left_out
 
 
 def round_record(name: str, runs: list[traj.Run]) -> dict:
     p = rates(runs)
     return {
-        "round": name, "split": "dev",
+        "round": name, "split": runs[0].split,
         "runs": [{"name": r.name, "tag": r.tag, "model": r.model, "code": r.code,
                   "score": r.score, "cost": round(r.cost, 4)} for r in runs],
         "pass_rate": {i: f"{round(x * len(runs))}/{len(runs)}" for i, x in sorted(p.items())},
@@ -195,7 +221,7 @@ def round_record(name: str, runs: list[traj.Run]) -> dict:
 
 def write_bundle(name: str, runs: list[traj.Run], dest: Path, spider2: Path) -> list[str]:
     """Write a round's review bundle into ``dest`` (which must not exist)."""
-    traj.dev_only(runs)
+    traj.may_read(runs)
     p = rates(runs)
     not_always = {i for i, x in p.items() if x < 1}
     dest.mkdir(parents=True)
@@ -216,9 +242,12 @@ def is_inside(path: Path, parent: Path) -> bool:
 
 
 def bundle(name: str, repo: Path, push: bool = True, runs_root: Path | None = None,
-           spider2: Path | None = None) -> str:
+           spider2: Path | None = None, split: str = "dev", partial: bool = False) -> str:
     """Bundle round ``name`` into ``repo`` on branch ``runs/spider-<name>``; push unless told not to."""
-    runs = load_round(name, runs_root)
+    runs = load_round(name, runs_root, split, partial)
+    traj.may_read(runs)
+    if split != "dev":
+        name = f"{name}-held-out"
     if is_inside(repo, ROOT):
         raise SystemExit(f"Refused: {repo} is inside BaseAgent (the knowledge/ submodule?). Use a separate "
                          "clone: git clone https://github.com/xqzr2000/jack-knows-it-all ../jack-knows-it-all")
@@ -248,11 +277,12 @@ def bundle(name: str, repo: Path, push: bool = True, runs_root: Path | None = No
             raise
         git("add", BUNDLE_DIR, cwd=repo)
         scores = ", ".join(str(r.score) for r in runs)
-        message = f"Spider round {name}: {len(runs)} dev runs (scores {scores})"
+        message = f"Spider round {name}: {len(runs)} {split.replace('_', '-')} runs (scores {scores})"
         committed = git("commit", "-m", message, cwd=repo)
         if committed.returncode != 0 and "nothing to commit" not in committed.stdout + committed.stderr:
             raise SystemExit(f"Commit failed: {committed.stderr.strip() or committed.stdout.strip()}")
-        lines = [f"Bundled round {name} ({len(runs)} runs) into {dest} on branch {branch}."]
+        lines = [f"Bundled round {name} ({len(runs)} runs) into {dest} on branch {branch}.",
+                 health.verdict(health.health(runs))]
         lines += [f"  left out (too big): {x}" for x in left_out]
         if push:
             pushed = git("push", "-u", "origin", branch, "--force-with-lease", cwd=repo)
@@ -283,7 +313,12 @@ def main(argv: list[str] | None = None) -> int:
     p_bun.add_argument("name")
     p_bun.add_argument("--repo", type=Path, default=KNOWLEDGE_REPO)
     p_bun.add_argument("--no-push", action="store_true")
+    for p in (p_list, p_cmp, p_bun):
+        p.add_argument("--held-out", action="store_true", help="the held-out runs instead of the dev runs")
+    for p in (p_list, p_bun):
+        p.add_argument("--partial", action="store_true", help="also runs on some questions only (a rerun)")
     args = parser.parse_args(argv)
+    split = "held_out" if getattr(args, "held_out", False) else "dev"
 
     if args.cmd == "check":
         problems = check()
@@ -293,14 +328,15 @@ def main(argv: list[str] | None = None) -> int:
         print("Ready: clean tree, pinned skills, data matches the lock.")
         return 0
     if args.cmd == "list":
-        runs = load_round(args.name)
+        runs = load_round(args.name, split=split, partial=args.partial)
         for r in runs:
             print(f"{r.name:<32} {r.model:<12} code {r.code:<10} {r.score}/{len(r.scores)}")
         return 0
     if args.cmd == "compare":
-        print(compare_text(args.a, args.b, compare(load_round(args.a), load_round(args.b))))
+        print(compare_text(args.a, args.b, compare(load_round(args.a, split=split), load_round(args.b, split=split)),
+                           details=split == "dev" or bool(spider.held_out_spent())))
         return 0
-    print(bundle(args.name, args.repo.resolve(), push=not args.no_push))
+    print(bundle(args.name, args.repo.resolve(), push=not args.no_push, split=split, partial=args.partial))
     return 0
 
 
