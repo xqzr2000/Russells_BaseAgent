@@ -2,6 +2,22 @@
 
 Newest first. Task entries link their folder; PR numbers link the code.
 
+## 2026-12-14 – 12-23 · Task 03: Spider 2.0-Lite, with a held-out set
+
+- 135 text-to-SQL questions, split by database before the first run: 45 dev, 90 held out
+  ([#56](https://github.com/xqzr2000/Russells_BaseAgent/pull/56)).
+- **Dev: 35.25 → 40.25 of 45** over four versions, four runs each, beyond noise. SQL tools and a
+  scored runner ([#57](https://github.com/xqzr2000/Russells_BaseAgent/pull/57)), three SQL skills, and guards on the submitted query
+  ([#60](https://github.com/xqzr2000/Russells_BaseAgent/pull/60)–[#62](https://github.com/xqzr2000/Russells_BaseAgent/pull/62)).
+- **Held-out: 53.5 → 51.0 of 90 as scored, 56.0 after rerunning one crashed database**; noise ±5.0.
+  The dev gain is not shown to carry over to new databases.
+- The crash was ours: v4's column check failed on a database with a broken view and refused every
+  answer there ([#65](https://github.com/xqzr2000/Russells_BaseAgent/pull/65)). Checks now fail open ([#66](https://github.com/xqzr2000/Russells_BaseAgent/pull/66), after the final test).
+- The SQL tools moved behind a read-only SQLite MCP server with no change in the score
+  ([#63](https://github.com/xqzr2000/Russells_BaseAgent/pull/63)).
+- Schema search (RAG) was dropped: no dev miss was a wrong table, and no database has more than 38 tables.
+- → [03-spider](03-spider/)
+
 ## 2026-12-13 · DABStep closed: v5, run twice
 
 - `Jack-v5` and `Jack-v5r` (the same code twice) scored **354 and 360 of 450** (78.7% and

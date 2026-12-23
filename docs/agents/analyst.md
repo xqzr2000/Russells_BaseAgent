@@ -49,7 +49,8 @@ With `tools="sql"`:
 | `submit_sql` | The final query and a summary; the query's output table is the answer |
 
 The system prompt lists the database's tables by name only, so the agent decides which to
-describe (searching the schema comes later, as its own A/B test). The connection can only
+describe. There is no schema search: Spider's largest database has 38 tables, and no dev miss
+was a wrong table. The connection can only
 read: the file opens read-only, and ATTACH, writes and setting PRAGMAs are refused, so no
 other database file (a held-out one) is reachable.
 
