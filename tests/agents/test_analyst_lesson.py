@@ -1,11 +1,13 @@
-"""The data analyst's lessons: the draw, the answer check, the one-step pace and the handoff.
+"""The data analyst's lessons: the draw, the answer check, the pace, SQL questions and the handoff.
 
 Offline: a real Python kernel runs, the model is scripted (no API calls).
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
+import sqlite3
 from collections import Counter
 
 import pytest
@@ -14,9 +16,11 @@ from fastapi.testclient import TestClient
 from baseagent import ScriptedLLM
 from baseagent.agents.analyst import agent as analyst_module
 from baseagent.agents.analyst import benchmark_tasks
-from baseagent.agents.analyst.cards import table_block
+from baseagent.agents.analyst import lesson as lesson_module
+from baseagent.agents.analyst.cards import query_blocks, table_block
 from baseagent.agents.analyst.agent import AnalystAgent
 from baseagent.agents.analyst.lesson import AnalystLessonAgent
+from baseagent.agents.analyst.sql import QueryResult
 from baseagent.core.workspace import Workspace
 from baseagent.server.app import create_app
 
@@ -86,13 +90,13 @@ def submit(answer="NL"):
 # ---------------------------------------------------------------- draw and check
 
 def test_every_question_is_in_the_pool_once_and_the_answer_isnt(repo):
-    tasks = benchmark_tasks.all_tasks()
+    tasks = benchmark_tasks.dabstep_tasks()
     assert [t.task_id for t in tasks] == ["5", "60", "61", "62"]  # 5 is in both files
     assert not any(hasattr(t, "answer") for t in tasks)
 
 
 def test_the_draw_reaches_every_question(repo):
-    drawn = Counter(benchmark_tasks.draw().task_id for _ in range(400))
+    drawn = Counter(benchmark_tasks.draw()[0].task_id for _ in range(400))
     assert set(drawn) == {"5", "60", "61", "62"} and max(drawn.values()) < 200
 
 
@@ -102,7 +106,7 @@ def test_find_a_question_by_number(repo, wanted):
 
 
 def test_unknown_number_and_missing_data(repo):
-    with pytest.raises(KeyError, match="no DABStep question"):
+    with pytest.raises(KeyError, match="no question '999'"):
         benchmark_tasks.find("999")
     (repo / "data" / "dabstep" / "data" / "tasks" / "all.jsonl").unlink()
     with pytest.raises(benchmark_tasks.TasksMissing, match="make lesson-data"):
@@ -203,7 +207,7 @@ async def test_a_failed_step_can_be_fixed_in_the_same_message(lesson):
         await agent.run("next")
     finally:
         await agent.close()
-    failed, fixed = tool_ends(agent, turn=2)
+    failed, fixed = tool_ends(agent, turn=3)
     assert failed["is_error"] and "NameError" in failed["content"] and not failed["attachments"]
     assert not failed["quiet"]  # code that really failed stays on screen
     assert not fixed["is_error"] and card_of(fixed)["number"] == 1
@@ -222,9 +226,9 @@ async def test_submitting_needs_the_users_word_and_happens_once(lesson):
         await agent.run("submit")
     finally:
         await agent.close()
-    early = tool_ends(agent, turn=2)[-1]
-    assert early["is_error"] and "hasn't said" in early["content"]
-    verdict, again = tool_ends(agent, turn=3)
+    early = tool_ends(agent, turn=3)[-1]
+    assert early["is_error"] and early["quiet"] and "give your answer in a message first" in early["content"]
+    verdict, again = tool_ends(agent, turn=4)
     assert "Verdict: wrong" in verdict["content"] and "BE" not in json.dumps(verdict)
     assert again["is_error"] and "only once" in again["content"]
     assert agent.lesson["submission"]["answer"] == "NL"
@@ -243,7 +247,7 @@ async def test_a_new_question_starts_clean(lesson, tmp_path):
     finally:
         await agent.close()
     assert agent.lesson["steps"][0]["result"] == "False"  # a new Python session
-    refused, _ = tool_ends(agent, turn=5)
+    refused, _ = tool_ends(agent, turn=7)
     assert refused["is_error"] and "not in any tool output" in refused["content"]  # no old evidence
     assert len(list((tmp_path / "runs" / "lessons").glob("*.json"))) == 2
 
@@ -321,7 +325,7 @@ async def test_tables_charts_and_plain_numbers_become_blocks(lesson):
         await agent.run("next")
     finally:
         await agent.close()
-    done = tool_ends(agent, turn=2)[0]
+    done = tool_ends(agent, turn=3)[0]
     text, plain, named, chart = card_of(done)["result"]
     assert "[1.5]" in text["text"] and "np.float64" not in text["text"]
     # Row numbers say nothing, so they're left out; a named index is a column like any other.
@@ -340,11 +344,11 @@ async def test_a_result_too_wide_to_read_is_sent_back_once(lesson):
             await agent.run(message)
     finally:
         await agent.close()
-    refused, shown = tool_ends(agent, turn=2)
+    refused, shown = tool_ends(agent, turn=3)
     assert refused["is_error"] and refused["quiet"] and "a table with 21 columns" in refused["content"]
     assert "c20" in refused["content"]  # he can see the columns to choose from
     assert card_of(shown)["number"] == 1
-    again, accepted = tool_ends(agent, turn=3)
+    again, accepted = tool_ends(agent, turn=4)
     assert again["is_error"] and card_of(accepted)["number"] == 2  # never blocks the lesson
 
 
@@ -358,23 +362,23 @@ async def test_code_too_long_to_follow_is_sent_back_once_before_it_runs(lesson):
             await agent.run(message)
     finally:
         await agent.close()
-    refused, shown = tool_ends(agent, turn=2)
+    refused, shown = tool_ends(agent, turn=3)
     assert refused["quiet"] and "longest line has 108 characters" in refused["content"]
     assert card_of(shown)["result"][0]["text"] == "False"  # the refused code never ran
-    again, accepted = tool_ends(agent, turn=3)
+    again, accepted = tool_ends(agent, turn=4)
     assert "has 16 lines" in again["content"] and card_of(accepted)["number"] == 2  # never blocks the lesson
 
 
 async def test_long_text_in_a_table_isnt_cut_off(lesson):
     text = " + ".join(["merchant_category_code"] * 4)
-    agent = lesson([call("draw_task"), say("Q."), step(f"name = ' + '.join(['merchant_category_code'] * 4)\n"
+    agent = lesson([call("draw_task"), say("Q."), step("name = ' + '.join(['merchant_category_code'] * 4)\n"
                                                        "display(pd.DataFrame({'why': [name], 'n': [3]}))"), say("S.")])
     try:
         await agent.run("Show me a task")
         await agent.run("next")
     finally:
         await agent.close()
-    assert card_of(tool_ends(agent, turn=2)[0])["result"][0]["rows"] == [[text, "3"]]
+    assert card_of(tool_ends(agent, turn=3)[0])["result"][0]["rows"] == [[text, "3"]]
 
 
 async def test_one_long_list_is_fine(lesson):
@@ -384,7 +388,7 @@ async def test_one_long_list_is_fine(lesson):
         await agent.run("next")
     finally:
         await agent.close()
-    assert not tool_ends(agent, turn=2)[0]["is_error"]
+    assert not tool_ends(agent, turn=3)[0]["is_error"]
 
 
 def test_table_cells_stay_text_and_merged_cells_are_left_to_the_text_view():
@@ -439,13 +443,15 @@ def test_jack_draws_a_question_and_hands_over(repo, tmp_path):
         assert handoff["to_agent"] == "analyst_lesson" and handoff["title"] == "Data analyst (lesson)"
         assert "payload" not in handoff
 
-        second = send("next")
+        second = send("next, one step at a time")
         assert {e["agent"] for e in second if e["type"] == "turn_start"} == {"analyst_lesson"}
         card = next(e for e in second if e["type"] == "tool_end")
         assert not card["is_error"] and card_of(card)["number"] == 1
 
         third = send("another one")
         assert third[-1]["final_text"] == "A new one."
+        # The new question starts a turn of its own, without the chat changing hands.
+        assert [e["via"] for e in third if e["type"] == "turn_start"] == [None, "analyst_lesson"]
 
     jack_tools = [t["function"] for t in llm.requests[0]["tools"]]
     assert "draw_task" in [t["name"] for t in jack_tools]
@@ -472,3 +478,282 @@ def test_changing_settings_keeps_an_analyst_chat_working(repo, tmp_path, agent):
         assert client.patch(f"/api/sessions/{sid}/settings", json={"max_steps": 9}).status_code == 200
         events = events_of(client.post(f"/api/sessions/{sid}/messages", json={"content": "hi"}))
     assert events[-1]["stop_reason"] == "final", events[-1]
+
+
+# ---------------------------------------------------------------- it runs by itself after a yes
+
+LAST = "**What this tells us:** NL leads.\n\n**My answer:** `NL`, the Netherlands. Ready to submit."
+
+
+@pytest.fixture
+def chat(repo, tmp_path, monkeypatch):
+    """A lesson chat over the server; ``send`` returns the events of one reply."""
+    monkeypatch.setattr(lesson_module, "PAUSE_SECONDS", 0)
+    clients = []
+
+    def make(script):
+        app = create_app(llm=ScriptedLLM(script), log_dir=tmp_path / "runs", workspace_dir=repo / "workspace")
+        client = TestClient(app).__enter__()
+        clients.append(client)
+        sid = client.post("/api/sessions", json={"agent": "coordinator"}).json()["id"]
+        return lambda text: events_of(client.post(f"/api/sessions/{sid}/messages", json={"content": text}))
+
+    yield make
+    for client in clients:
+        client.__exit__(None, None, None)
+
+
+def turns(events):
+    return [(e["user_message"], e["auto"]) for e in events if e["type"] == "turn_start"]
+
+
+def test_one_yes_runs_the_whole_lesson(chat):
+    send = chat([call("draw_task", {"task": "5"}), say("Shall I start?"),
+                 step(), say("**Next:** check it."), step(title="Check"), say(LAST), submit(), say("It was right.")])
+    opened = send("Show me DABStep 5")
+    assert len(turns(opened)) == 2  # it waits for the yes
+    lesson = send("yes")
+    assert turns(lesson) == [("yes", False), ("next", True), ("submit", True)]
+    assert lesson[-1]["final_text"] == "It was right."
+    assert [e["turn"] for e in lesson if e["type"] == "turn_start"] == [3, 4, 5]
+    verdict = [e for e in lesson if e["type"] == "tool_end"][-1]
+    assert card_of(verdict)["status"] == "right"
+
+
+def test_a_question_pauses_and_go_on_resumes(chat):
+    send = chat([call("draw_task", {"task": "5"}), say("Shall I start?"),
+                 say("ACI is how the payment was made."),
+                 step(), say(LAST), submit(), say("It was right.")])
+    send("Show me DABStep 5")
+    assert len(turns(send("ok, but what is ACI?"))) == 1  # answered, and nothing more
+    assert turns(send("Go on, please.")) == [("Go on, please.", False), ("submit", True)]
+
+
+def test_go_on_submits_an_answer_already_given(chat):
+    send = chat([call("draw_task", {"task": "5"}), say("Shall I start?"),
+                 step(), say(LAST), submit(), say("It was right."), say("Another?")])
+    send("Show me DABStep 5")
+    assert len(turns(send("next, one step at a time"))) == 1
+    done = send("go on")
+    assert len(turns(done)) == 1 and done[-1]["final_text"] == "It was right."
+    assert len(turns(send("ok"))) == 1  # after the verdict nothing runs by itself
+
+
+def test_one_step_at_a_time_until_told_to_run_the_rest(chat):
+    send = chat([call("draw_task", {"task": "5"}), say("Shall I start?"), step(), say("One."), step(), say("Two."),
+                 step(), say(LAST), submit(), say("Done.")])
+    send("Show me DABStep 5")
+    assert len(turns(send("yes, one step at a time"))) == 1
+    assert len(turns(send("next"))) == 1
+    assert len(turns(send("run the rest"))) == 2
+
+
+def test_it_never_runs_on_without_an_end(chat, monkeypatch):
+    monkeypatch.setattr(lesson_module, "WRAP_UP_STEPS", 2)
+    monkeypatch.setattr(lesson_module, "MAX_AUTO_TURNS", 3)
+    more = [reply for i in range(4) for reply in (step(title=f"Step {i}"), say("More to do."))]
+    send = chat([call("draw_task", {"task": "5"}), say("Shall I start?"), *more])
+    send("Show me DABStep 5")
+    said = [message for message, _ in turns(send("yes"))]
+    assert len(said) == 4 and said[1] == "next" and "last step" in said[2]
+
+
+def test_two_turns_without_a_step_hand_back_to_the_user(chat):
+    send = chat([call("draw_task", {"task": "5"}), say("Shall I start?"), say("Hm."), say("Hm again.")])
+    send("Show me DABStep 5")
+    assert len(turns(send("yes"))) == 2
+
+
+def test_an_error_ends_the_run(chat):
+    send = chat([call("draw_task", {"task": "5"}), say("Shall I start?"), step()])  # then the model fails
+    send("Show me DABStep 5")
+    lesson = send("yes")
+    assert len(turns(lesson)) == 1 and lesson[-1]["stop_reason"] == "error"
+
+
+async def test_stop_works_during_the_pause(repo, tmp_path):
+    from baseagent.server.sessions import SessionManager
+
+    store = SessionManager(llm=ScriptedLLM([call("draw_task", {"task": "5"}), say("Shall I start?"), step(),
+                                          say("**Next:** more."), say("Because."), step(), say(LAST)]),
+                         log_dir=tmp_path / "runs", workspace_root=repo / "workspace")
+    session = store.create("analyst_lesson")
+    seen = []
+
+    async def emit(event):
+        seen.append(event)
+
+    try:
+        await session.run_message("DABStep 5", emit)
+        session.task = asyncio.create_task(session.run_message("yes", emit))
+        while not (seen[-1].type == "turn_end" and seen[-1].turn == 3):
+            await asyncio.sleep(0.02)
+        assert session.busy  # the pause: Stop is there, the next step isn't
+        session.task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await session.task
+        await session.run_message("why that filter?", emit)
+        assert seen[-1].final_text == "Because."
+        assert session.agent.follow_up() is None
+        assert seen[-1].turn == 4
+    finally:
+        await session.agent.close()
+
+
+@pytest.mark.parametrize("message, goes_on", [
+    ("yes", True), ("Yes, go on please!", True), ("ok next", True), ("let's go", True), ("run the rest", True),
+    ("continue by yourself", True), ("yes?", True), ("ok, but why?", False), ("what is next?", False),
+    ("go back one step", False), ("no", False), ("yes, but use 2023 only", False), ("one step at a time", False),
+])
+def test_what_counts_as_go_on(lesson, message, goes_on):
+    assert lesson([]).goes_on(message) is goes_on
+
+
+# ---------------------------------------------------------------- Spider: SQL on screen
+
+FAKE_EVALUATOR = '''\
+import argparse, os
+import pandas as pd
+p = argparse.ArgumentParser()
+for a in ("--mode", "--result_dir", "--gold_dir", "--max_workers", "--temp_dir"):
+    p.add_argument(a)
+args = p.parse_args()
+right = []
+for name in os.listdir(args.result_dir):
+    pred = pd.read_csv(os.path.join(args.result_dir, name))
+    gold = pd.read_csv(os.path.join(args.gold_dir, "exec_result", name))
+    if pred.values.tolist() == gold.values.tolist():
+        right.append(name[:-4])
+pd.DataFrame({"instance_id": right}).to_csv(args.result_dir + "-ids.csv", index=False)
+'''
+TOTALS = "SELECT name, SUM(amount) AS total\nFROM orders JOIN customers USING (customer_id)\nGROUP BY name ORDER BY name"
+
+
+@pytest.fixture
+def spider2(repo):
+    """A small Spider2 clone next to the repo: two questions, one of them without its database."""
+    lite = repo.parent / "Spider2" / "spider2-lite"
+    jsonl(lite / "spider2-lite.jsonl", [
+        {"instance_id": "local029", "db": "Shop-A", "question": "Give each customer's name and total amount.",
+         "external_knowledge": "total.md"},
+        {"instance_id": "local030", "db": "Missing", "question": "Gone.", "external_knowledge": None},
+        {"instance_id": "bq001", "db": "Cloud", "question": "Not SQLite.", "external_knowledge": None}])
+    databases = lite / "resource" / "databases" / "spider2-localdb"
+    documents = lite / "resource" / "documents"
+    gold = lite / "evaluation_suite" / "gold" / "exec_result"
+    for folder in (databases, documents, gold):
+        folder.mkdir(parents=True)
+    conn = sqlite3.connect(databases / "SHOP_A.sqlite")
+    conn.executescript("""CREATE TABLE customers (customer_id INTEGER, name TEXT);
+        INSERT INTO customers VALUES (1, 'Ann'), (2, 'Bo');
+        CREATE TABLE orders (order_id INTEGER, customer_id INTEGER, amount REAL);
+        INSERT INTO orders VALUES (1, 1, 10.5), (2, 1, 4.5), (3, 2, NULL), (4, 2, 7);""")
+    conn.close()
+    (documents / "total.md").write_text("The total amount is the SUM of amount.")
+    (gold / "local029.csv").write_text("name,total\nAnn,15.0\nBo,7.0\n")
+    (lite / "evaluation_suite" / "evaluate.py").write_text(FAKE_EVALUATOR)
+    return repo.parent / "Spider2"
+
+
+def query(sql=TOTALS, title="Add up each customer's orders"):
+    return call("show_step", {"title": title, "why": "The question asks for a total.", "sql": sql})
+
+
+def hand_in(sql=TOTALS):
+    return call("submit_answer", {"sql": sql, "summary": "Joined orders to customers and summed amount."})
+
+
+def test_the_draw_takes_either_benchmark_half_the_time(spider2):
+    drawn = Counter(benchmark_tasks.draw()[0].label.split()[0] for _ in range(400))
+    assert 140 < drawn["Spider"] < 260 and set(drawn) == {"Spider", "DABStep"}  # one question against four
+    assert [t.task_id for t in benchmark_tasks.spider_tasks()] == ["local029"]  # only with its database
+    assert benchmark_tasks.draw()[1] == []
+
+
+def test_without_the_databases_the_draw_says_so(repo):
+    task, missing = benchmark_tasks.draw()
+    assert task.benchmark == "DABStep" and missing == ["Spider"]
+    assert "Spider questions aren't on this machine" in lesson_module.pick("")[2]
+
+
+@pytest.mark.parametrize("wanted", ["local029", "Spider 29", "spider local29"])
+def test_find_a_spider_question(spider2, wanted):
+    task = benchmark_tasks.find(wanted)
+    assert task.label == "Spider local029" and "SUM of amount" in task.message
+    assert "SUM of amount" not in task.shown and "total.md" in task.shown and "Shop-A" in task.shown
+
+
+def test_a_spider_lesson_from_jack(spider2, chat):
+    send = chat([call("draw_task", {"task": "Spider 29"}),
+                 call("describe_table", {"table": "orders"}), say("Shall I start?"),
+                 query("SELECT price FROM orders"), query("SELECT * FROM orders", "Look"), say("**Next:** add up."),
+                 query(), say("**My answer:** Ann 15, Bo 7. Ready to submit."), hand_in(), say("It was right.")])
+    first = send("Show me Spider 29")
+    assert "Database: Shop-A" in next(e for e in first if e["type"] == "turn_end")["final_text"]
+    looked = [e for e in first if e["type"] == "tool_end"][-1]
+    assert not looked["is_error"] and "amount REAL" in looked["content"]
+    lesson = send("yes")
+    failed, look, total, verdict = [e for e in lesson if e["type"] == "tool_end"]
+    assert failed["is_error"] and "no such column" in failed["content"]
+    assert card_of(look)["result"][0]["rows"][2] == ["3", "2", "NULL"]
+    shown = card_of(total)
+    assert shown["language"] == "sql" and shown["number"] == 2 and shown["code"] == TOTALS
+    table = {"type": "table", "columns": ["name", "total"], "rows": [["Ann", "15.0"], ["Bo", "7.0"]], "more": 0}
+    assert shown["result"] == [table]
+    done = card_of(verdict)
+    assert done["status"] == "right" and done["code"] == TOTALS and done["result"] == [table]
+    assert lesson[-1]["final_text"] == "It was right."
+
+
+@pytest.mark.parametrize("sql, status", [
+    (TOTALS, "right"), (TOTALS.replace("SUM", "MAX"), "wrong"), ("SELECT broken", "unchecked"),
+])
+def test_check_a_query(spider2, sql, status):
+    verdict = benchmark_tasks.check(benchmark_tasks.find("Spider 29"), sql)
+    assert verdict.status == status and "15" not in verdict.how
+
+
+async def test_each_question_gets_its_own_tools(spider2, lesson, monkeypatch, tmp_path):
+    monkeypatch.setattr(analyst_module, "KNOWLEDGE_SKILLS", tmp_path / "skills")
+    agent = lesson([call("draw_task", {"task": "Spider 29"}), say("Q."), query("SELECT 1 AS one"), say("S."),
+                    call("draw_task", {"task": "DABStep 5"}), say("Q."), step(), say("S.")])
+    try:
+        await agent.run("Spider 29")
+        assert set(agent.tools) == {"describe_table", "profile_column", "draw_task", "show_step", "submit_answer"}
+        assert agent.optional_skills_dirs == (tmp_path / "skills" / "sql",)
+        prompt = agent.system_prompt()
+        assert "Database: Shop-A" in prompt and "customers, orders" in prompt and "Python" not in prompt
+        assert "SUM of amount" in prompt and "{" not in prompt and str(spider2) not in prompt
+        await agent.run("next")
+        await agent.run("another, DABStep 5")
+        assert "read_file" in agent.tools and "describe_table" not in agent.tools
+        assert agent.optional_skills_dirs == AnalystLessonAgent.optional_skills_dirs
+        await agent.run("next")
+    finally:
+        await agent.close()
+    assert card_of(tool_ends(agent)[-1])["language"] == "python"
+    # Nothing the model sees names the folder with the answers.
+    assert str(spider2) not in json.dumps([r["messages"] for r in agent.llm.requests])
+
+
+def test_numbers_on_a_sql_card_have_no_rounding_noise():
+    result = QueryResult(columns=["a", "b", "c", "d"], total=1, rows=[(58.61799999999999, 130.29555555555555, 7, 1234567890.25)])
+    assert query_blocks(result)[0]["rows"] == [["58.618", "130.295555556", "7", "1234567890.25"]]
+
+
+async def test_a_sql_step_that_cant_be_read_is_sent_back_once(spider2, lesson):
+    wide = "SELECT " + ",\n".join(f"{i} AS c{i}" for i in range(12))
+    long = "SELECT 1 AS one\n" + "\n".join(f"-- {i}" for i in range(31))
+    agent = lesson([call("draw_task", {"task": "Spider 29"}), say("Q."), query(wide), query(wide), say("S."),
+                    query(long), query(long), say("S."), query("DELETE FROM orders"), say("S.")])
+    try:
+        for message in ("Spider 29", "next", "next", "next"):
+            await agent.run(message)
+    finally:
+        await agent.close()
+    refused, shown = tool_ends(agent, turn=3)
+    assert refused["quiet"] and "12 columns" in refused["content"] and card_of(shown)["number"] == 1
+    refused, shown = tool_ends(agent, turn=4)
+    assert refused["quiet"] and "at most 30 lines" in refused["content"] and card_of(shown)["number"] == 2
+    denied = tool_ends(agent, turn=5)[0]
+    assert denied["is_error"] and "read-only" in denied["content"]

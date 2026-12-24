@@ -7,6 +7,7 @@ import { ChessPanel } from "./components/ChessPanel";
 import { FileIcon, formatSize } from "./components/FileIcon";
 import { Icon } from "./components/Icon";
 import { SettingsPanel } from "./components/SettingsPanel";
+import { LessonStatus } from "./components/LessonCards";
 import { TurnView } from "./components/TurnView";
 import { buildTurns } from "./turns";
 import type {
@@ -619,6 +620,7 @@ export default function App() {
                     agentTitle={agents.find((a) => a.name === turn.agent)?.title}
                   />
                 ))}
+                <LessonStatus turns={turns} busy={busy} />
               </div>
             </div>
           ) : (

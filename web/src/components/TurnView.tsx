@@ -162,9 +162,12 @@ export function TurnView({ turn, live, agentTitle }: { turn: Turn; live: boolean
   const steps = turn.usage ? turn.steps.length : undefined;
   const files = turnFiles(turn);
 
+  // The agent went on by itself: no message from the user, and no new speaker to announce.
+  const ownMessage = turn.auto || turn.via === turn.agent;
+
   return (
-    <article className="turn">
-      {turn.via ? (
+    <article className={`turn ${ownMessage ? "is-continued" : ""}`}>
+      {ownMessage ? null : turn.via ? (
         <div className="handoff-divider" role="note">
           <span>{agentTitle ?? turn.agent} joined</span>
         </div>
@@ -192,7 +195,7 @@ export function TurnView({ turn, live, agentTitle }: { turn: Turn; live: boolean
         </div>
       )}
       <div className="agent-msg">
-        {isJack ? (
+        {ownMessage ? null : isJack ? (
           <JackResponseLabel waiting={jackWaiting} title={agentTitle ?? "Jack"} />
         ) : (
           <div className="response-label">

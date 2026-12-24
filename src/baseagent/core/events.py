@@ -57,6 +57,8 @@ class TurnStart(_Event):
     # Set when another agent handed this message over (e.g. "coordinator"); the UI then
     # shows "<agent> joined" instead of repeating the user's message.
     via: str | None = None
+    # True for a message the agent gave itself (``BaseAgent.follow_up``): the user didn't write it.
+    auto: bool = False
 
 
 class StepStart(_Event):

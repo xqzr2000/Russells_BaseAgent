@@ -16,6 +16,7 @@ Override these (all optional):
     is_final(message)            when a turn is finished
     format_observation(result)   how a tool result is shown to the model
     output_files()               files it produced for the user to download
+    follow_up()                  the next message to itself, to go on without the user
     receive_handoff(payload)     what another agent passes along with the chat
     ui_state()                   live state the UI draws (e.g. a chess board)
 
@@ -74,6 +75,14 @@ class AgentSettings(ModelSettings):
     compaction_max_tokens: int = 4000  # includes reasoning tokens
     tool_timeout: float = 120.0
     notebook_runtime: Literal["local", "colab-t4"] = "local"
+
+
+@dataclass
+class FollowUp:
+    """The next message an agent gives itself, after ``pause`` seconds."""
+
+    message: str
+    pause: float = 0.0
 
 
 @dataclass
@@ -138,6 +147,7 @@ class BaseAgent:
         # Set by the session when another agent handed the chat to this one; adds `handoff_back`.
         self.handoff_parent: tuple[str, str] | None = None  # (name, referred_as)
         self._end_turn: str | None = None
+        self.auto_turn = False  # set by the session: this turn's message is the agent's own (follow_up)
 
     # ------------------------------------------------------------------ hooks
 
@@ -197,6 +207,11 @@ class BaseAgent:
     def receive_handoff(self, payload: dict[str, Any]) -> None:
         """Take what the agent handing over the chat passes along besides the message (e.g. a
         lesson's question). Called before this agent answers, with ``turn`` already set."""
+
+    def follow_up(self) -> FollowUp | None:
+        """Asked after every turn: a message to go on with by itself, or None to wait for the user
+        (the default). The session runs it as a turn of its own; Stop ends the chain."""
+        return None
 
     def ui_state(self) -> dict[str, Any]:
         """Extra live state the chat room draws besides messages (e.g. ``{"board": ...}``).
@@ -263,7 +278,8 @@ class BaseAgent:
         turn = self.turn
         self._end_turn = None
         await self.emit(ev.TurnStart(turn=turn, user_message=user_message,
-                                     model=self.settings.model, agent=self.name, via=via))
+                                     model=self.settings.model, agent=self.name, via=via,
+                                     auto=self.auto_turn))
         self.memory.add({"role": "user", "content": user_message})
         self._turn_message = user_message  # this turn's messages start here (see turn_messages)
         empty_replies, reviewed = 0, False
