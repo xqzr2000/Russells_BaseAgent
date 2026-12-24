@@ -93,7 +93,8 @@ benchmark runs keep exactly the prompt and tools they were measured with.
   else shows as *can't be checked*. Other teams' results are never used.
 - **The cards.** A step's code, printed numbers, tables (`display(df)`) and charts, with what it teaches at
   the bottom. A result too wide to read (more than 8 columns, or several very long lines) goes back to
-  him once, to pick what matters. Code that really failed stays on screen; a reminder from the harness
+  him once, to pick what matters; so does code longer than 15 lines or wider than 90 characters, before it
+  runs. Code that really failed stays on screen; a reminder from the harness
   ("one step per message") doesn't.
 - **He doesn't know the answer.** The check returns only the verdict. His Python session can't open
   the repo's answer files, use the network or start programs. This stops him looking something

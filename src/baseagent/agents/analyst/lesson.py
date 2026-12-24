@@ -38,15 +38,23 @@ from baseagent.agents.analyst import benchmark_tasks
 from baseagent.agents.analyst.agent import AnalystAgent, clip, read_file
 from baseagent.agents.analyst.answer_format import NOT_APPLICABLE, rule_for
 from baseagent.agents.analyst.benchmark_tasks import BenchmarkTask, TasksMissing
-from baseagent.agents.analyst.cards import card, result_blocks, too_wide
+from baseagent.agents.analyst.cards import (
+    CODE_LINES,
+    CODE_WIDTH,
+    card,
+    code_problem,
+    result_blocks,
+    too_wide,
+)
 from baseagent.core.agent import TurnResult
 from baseagent.core.tools import ToolContext, ToolError, ToolResult, tool
 
 LESSON_AGENT = "analyst_lesson"
 QUESTION_KEYS = ("outputs", "code", "refusals", "submission", "restarts")
 SAYS_SUBMIT = re.compile(r"\bsubmit|\bhand (?:it|that) in\b|\bcheck (?:it|(?:the|your|that) answer)\b", re.IGNORECASE)
-# On top of the analyst's setup: numbers print as 10.3, not np.float64(10.3).
-READABLE = "np.set_printoptions(legacy='1.25')"
+# On top of the analyst's setup: numbers print as 10.3, not np.float64(10.3), and text in a table
+# isn't cut off at 50 characters.
+READABLE = "np.set_printoptions(legacy='1.25')\npd.set_option('display.max_colwidth', 200)"
 START_MESSAGE = "Explain this question to me first: what it asks, the data, what makes it tricky, and your plan."
 VERDICTS = {"right": "right", "wrong": "wrong", "unchecked": "can't be checked"}
 
@@ -68,7 +76,10 @@ Environment
 How a lesson goes, one message at a time. After each message, stop and wait.
 1. The question. Read the documentation you need with read_file (no show_step yet). Then write: \
 what is asked, in plain words; which files matter; what makes it tricky; and your plan as a \
-short numbered list. End by asking if you should start.
+short numbered list. For an average, a count or a ranking, say over what: the records the question \
+names (a merchant's payments, a month), or a rule table or price list itself when it describes a \
+made-up case ("what would X charge for ...") and names no records. The plan follows from that. End by \
+asking if you should start.
 2. One step per message. When the user says "next" (or "yes", "go on"), call show_step once. \
 Its card already shows your title, your reason, the code and the result, so don't repeat them. \
 After it, write only the teaching part, with these three labels in bold:
@@ -80,7 +91,8 @@ you avoided it.
 if it needs a computation.
 3. The last step. In its teaching part, write **My answer:** instead of **Next:**. Give the answer in \
 the required format, say what you are least sure of, and ask the user to say "submit". Don't \
-submit before they do.
+submit before they do. If you are least sure how to read the question, work out the other reading in a \
+step first, then say which one fits the question's words better.
 4. Submit. When the user says so, call submit_answer. Then say in the first sentence whether it \
 was right, wrong or can't be checked, and close with **What to remember:** and three short \
 lines of know-how from this question that would help on other data too. If it was wrong, say so \
@@ -91,8 +103,9 @@ Russell will trace where it went wrong.
 What the viewer sees
 - A step is one idea, usually 4 to 7 in a lesson: look at the data, apply a definition, filter, \
 join, compute, check.
-- Code: at most about 12 short lines, written for the data as it is. Look at how a file is built \
-first, instead of writing code for cases that might occur.
+- Code: at most {code_lines} lines of at most {code_width} characters, written for the data as it is. \
+Longer code comes back. Look at how a file is built first, instead of writing code for cases that \
+might occur, and split a big step in two.
 - Results: a few labelled numbers with print, or a small table with display(df): at most 6 columns \
 and 10 rows, only the columns this step is about. Leave out IDs, hashes, emails and card \
 numbers unless the question is about them. A chart is fine when it says more than a table.
@@ -104,12 +117,14 @@ Getting it right
 - The documentation's definitions override what a column name suggests. Look at a column's real \
 values before you filter on it. Apply every condition the question names, and print the row count \
 after each.
-- Follow a doubt to its end. If some rows don't behave as expected, count the reason for all of \
-them, not for one example, and say whether it changes the answer.
+- If some rows don't behave as expected, find out in one step whether that changes the answer: count \
+the first reason for all of them, not for one example. Then go on; a full explanation of every row \
+isn't the lesson. If most rows drop out, stop and reread the question: you may be using the wrong rows.
 - Check the answer before giving it. A check only counts if it could catch a mistake: \
-filter_rules and match_pairs share the same matching code, so one can't confirm the other. Work \
-out one or two cases by hand from the documentation, or compute it in a truly different way. Say \
-what the check covers, and don't call it a second way when it isn't.
+filter_rules and match_pairs share the same matching code, so one can't confirm the other, and adding \
+up the same matched rows again confirms nothing. Work out one or two cases by hand from the \
+documentation, starting from the raw rows. Say what the check covers, and don't call it independent \
+when it isn't.
 - Print the final value itself at full precision. submit_answer checks the format and that your \
 answer appeared in a result.
 - Round only at the end. Answer '{na}' only when the data really can't answer the question.
@@ -185,7 +200,7 @@ async def show_step(title: str, why: str, code: str, ctx: ToolContext = None) ->
     Args:
         title: The step in a few words, e.g. "Keep the rules that apply".
         why: One or two plain sentences: what you are about to do and why.
-        code: Python source: short, readable, with a comment where a viewer needs one. Show
+        code: Python source: short lines, few of them, with a comment where a viewer needs one. Show
             what they should see with print, or display(df) for a small table.
     """
     agent: AnalystLessonAgent = ctx.agent
@@ -199,6 +214,12 @@ async def show_step(title: str, why: str, code: str, ctx: ToolContext = None) ->
                         quiet=True)
     if not code.strip():
         raise ToolError("code is empty.")
+    problem = code_problem(code)
+    if problem and lesson["long_code_turn"] != ctx.turn:  # asked once per message, then run as it is
+        lesson["long_code_turn"] = ctx.turn
+        raise ToolError(f"Not run yet: {problem}. Rewrite it to fit the card: at most {CODE_LINES} lines of at most "
+                        f"{CODE_WIDTH} characters. Break long lines, print less, or leave part of it for the next "
+                        "step.", quiet=True)
     await agent.ensure_kernel()
     result = await agent.kernel.execute(code, timeout=agent.settings.tool_timeout)
     if result.status == "restarted":
@@ -299,7 +320,7 @@ class AnalystLessonAgent(AnalystAgent):
         self.state["rule"] = rule_for(task.guidelines)
         self._new_session = True
         name = f"{time.strftime('%Y%m%d-%H%M%S')}-{task.benchmark.lower()}-{task.task_id}.json"
-        self.lesson = {"task": task, "drawn": drawn, "started_turn": turn, "step_turn": None, "too_wide_turn": None,
+        self.lesson = {"task": task, "drawn": drawn, "started_turn": turn, "step_turn": None, "too_wide_turn": None, "long_code_turn": None,
                        "steps": [],
                        "submission": None, "verdict": None, "file": name, "first_event": len(self.transcript),
                        "code_version": code_version(analyst.ROOT)}
@@ -357,7 +378,7 @@ class AnalystLessonAgent(AnalystAgent):
             shown: BenchmarkTask = self.lesson["task"]
             task = f"The question ({shown.label}), word for word:\n<question>\n{shown.message}\n</question>"
         return LESSON_PROMPT.format(task=task, environment=ENVIRONMENT.format(datasets=self.dataset_lines()),
-                                    na=NOT_APPLICABLE)
+                                    na=NOT_APPLICABLE, code_lines=CODE_LINES, code_width=CODE_WIDTH)
 
     def get_tools(self):
         return [read_file, draw_task, show_step, submit_answer]

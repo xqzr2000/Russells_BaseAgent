@@ -348,6 +348,35 @@ async def test_a_result_too_wide_to_read_is_sent_back_once(lesson):
     assert again["is_error"] and card_of(accepted)["number"] == 2  # never blocks the lesson
 
 
+async def test_code_too_long_to_follow_is_sent_back_once_before_it_runs(lesson):
+    long = "\n".join(f"x{i} = {i}" for i in range(16))
+    wide = "ran = 1; print('" + "a" * 90 + "')"
+    agent = lesson([call("draw_task"), say("Q."), step(wide), step("print('ran' in globals())"), say("S."),
+                    step(long), step(long), say("S.")])
+    try:
+        for message in ("Show me a task", "next", "next"):
+            await agent.run(message)
+    finally:
+        await agent.close()
+    refused, shown = tool_ends(agent, turn=2)
+    assert refused["quiet"] and "longest line has 108 characters" in refused["content"]
+    assert card_of(shown)["result"][0]["text"] == "False"  # the refused code never ran
+    again, accepted = tool_ends(agent, turn=3)
+    assert "has 16 lines" in again["content"] and card_of(accepted)["number"] == 2  # never blocks the lesson
+
+
+async def test_long_text_in_a_table_isnt_cut_off(lesson):
+    text = " + ".join(["merchant_category_code"] * 4)
+    agent = lesson([call("draw_task"), say("Q."), step(f"name = ' + '.join(['merchant_category_code'] * 4)\n"
+                                                       "display(pd.DataFrame({'why': [name], 'n': [3]}))"), say("S.")])
+    try:
+        await agent.run("Show me a task")
+        await agent.run("next")
+    finally:
+        await agent.close()
+    assert card_of(tool_ends(agent, turn=2)[0])["result"][0]["rows"] == [[text, "3"]]
+
+
 async def test_one_long_list_is_fine(lesson):
     agent = lesson([call("draw_task"), say("Q."), step("print(', '.join(map(str, range(400))))"), say("S.")])
     try:

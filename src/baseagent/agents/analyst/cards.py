@@ -25,6 +25,8 @@ MAX_LINES = 25
 MAX_TEXT = 3_000
 MAX_COLUMNS = 8  # more than this doesn't fit the card
 WIDE_LINE = 110  # characters that fit on one line of the card
+CODE_LINES = 15  # a step's code: this many lines (blank ones not counted) of this many characters
+CODE_WIDTH = 90
 WIDE_LINES = 3  # this many wide lines is a wide table or a dump; one or two is just a long list
 
 
@@ -121,6 +123,18 @@ def result_blocks(result: CellResult) -> list[dict[str, Any]]:
             printed.append(str(data["text/plain"]).rstrip("\n") + "\n")
     flush()
     return blocks
+
+
+def code_problem(code: str) -> str | None:
+    """Why a viewer couldn't follow this code on the card, or None when it fits."""
+    lines = [line.rstrip() for line in code.splitlines() if line.strip()]
+    longest = max((len(line) for line in lines), default=0)
+    problems = []
+    if len(lines) > CODE_LINES:
+        problems.append(f"the code has {len(lines)} lines")
+    if longest > CODE_WIDTH:
+        problems.append(f"its longest line has {longest} characters")
+    return " and ".join(problems) or None
 
 
 def too_wide(result: CellResult) -> str | None:
