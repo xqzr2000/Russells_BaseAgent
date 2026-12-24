@@ -86,6 +86,7 @@ them, every question comes from DABStep, and Jack says so.
 Code: [`lesson.py`](../../src/baseagent/agents/analyst/lesson.py) (`AnalystLessonAgent`),
 [`lesson_prompt.py`](../../src/baseagent/agents/analyst/lesson_prompt.py),
 [`lesson_sql.py`](../../src/baseagent/agents/analyst/lesson_sql.py),
+[`lesson_notebook.py`](../../src/baseagent/agents/analyst/lesson_notebook.py),
 [`benchmark_tasks.py`](../../src/baseagent/agents/analyst/benchmark_tasks.py),
 [`lesson_guard.py`](../../src/baseagent/agents/analyst/lesson_guard.py),
 [`cards.py`](../../src/baseagent/agents/analyst/cards.py), [`LessonCards.tsx`](../../web/src/components/LessonCards.tsx),
@@ -115,6 +116,11 @@ benchmark runs keep exactly the prompt and tools they were measured with.
   database, read-only.
 - **One submission per question.** Every lesson is saved in `runs/lessons/` as one file with the
   question, the steps, the answer, the verdict and the log. A wrong answer is traced from that file.
+- **The notebook.** Under the verdict there is a download: the lesson as an `.ipynb`, right or wrong (also in
+  `runs/lessons/`, under the same name). It holds the question, every step with its real result and what
+  it teaches, the steps that failed, your questions and his replies, the verdict, and how the lesson was
+  run. Our code builds it from the recording; the model doesn't write it. It runs from the top: a first
+  cell downloads DABStep's data, or asks for the Spider database. Skills are named, never quoted.
 
 In every chat, a skill's text goes to the model and the log but never to the browser: skills can be private.
 

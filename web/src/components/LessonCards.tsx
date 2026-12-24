@@ -1,7 +1,7 @@
 // A data-analyst lesson: each message is a card with the step and what it teaches, instead of
 // the trace of tool calls other agents show. The data comes from
 // src/baseagent/agents/analyst/cards.py.
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { highlight } from "../highlight";
 import type { ToolRun, Turn } from "../turns";
 import type { LessonCard, ResultBlock } from "../types";
@@ -206,7 +206,7 @@ export function LessonStatus({ turns, busy }: { turns: Turn[]; busy: boolean }) 
 }
 
 /** The body of one lesson message: what he looked at, the card, and his words. */
-export function LessonBody({ turn, live, answer }: { turn: Turn; live: boolean; answer: string }) {
+export function LessonBody({ turn, live, answer, download }: { turn: Turn; live: boolean; answer: string; download: ReactNode }) {
   const runs = turn.steps.flatMap((step) => step.tools).filter((run) => !run.quiet);
   const steps = runs.filter((run) => run.name === "show_step" && !run.isError);
   const lastStep = steps[steps.length - 1];
@@ -229,7 +229,15 @@ export function LessonBody({ turn, live, answer }: { turn: Turn; live: boolean; 
         }
         const card = cardOf(run);
         if (card?.type === "question") return <QuestionCard key={i} card={card} />;
-        if (card?.type === "verdict") return <VerdictCard key={i} card={card} />;
+        if (card?.type === "verdict") {
+          return (
+            <Fragment key={i}>
+              <VerdictCard card={card} />
+              {/* Written again when the message ends, with his closing words: offered then. */}
+              {turn.ended && download && <div className="lesson-download">{download}</div>}
+            </Fragment>
+          );
+        }
         return null;
       })}
       {live && !turn.ended && !answer && !running && !lastStep && <p className="muted" aria-live="polite">Thinking...</p>}

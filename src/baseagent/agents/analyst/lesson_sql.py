@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING
 
 from baseagent.agents.analyst import benchmark_tasks, sql as unattended
 from baseagent.agents.analyst.cards import MAX_COLUMNS, SQL_LINES, query_blocks, too_wide
-from baseagent.agents.analyst.lesson import add_step, close_lesson, step_allowed, submitting_allowed
+from baseagent.agents.analyst.lesson import add_run, add_step, close_lesson, step_allowed, submitting_allowed
+from baseagent.agents.analyst.lesson_notebook import query_outputs
 from baseagent.agents.analyst.sql import QUERY_SECONDS, format_result
 from baseagent.core.tools import ToolContext, ToolError, ToolResult, tool
 
@@ -39,7 +40,9 @@ async def show_query(title: str, why: str, sql: str, ctx: ToolContext = None) ->
     agent.state.setdefault("queries", []).append(sql)
     text = format_result(result)
     if not result.ok:  # shown as a failed call; the step isn't used up, so he can fix it now
+        add_run(lesson, ctx.turn, title, why, sql, "sql", [], result.error, again=False)
         return ToolResult(result.error, is_error=True)
+    add_run(lesson, ctx.turn, title, why, sql, "sql", query_outputs(result))
     blocks = query_blocks(result)
     problem = too_wide(blocks)
     if problem and lesson["too_wide_turn"] != ctx.turn:  # asked once per message, then shown as it is
@@ -68,6 +71,7 @@ async def submit_query(sql: str, summary: str, ctx: ToolContext = None) -> ToolR
     await unattended.submit_sql.handler(sql=sql, summary=summary, ctx=ctx)
     submission = agent.state["submission"]
     result = await agent.database.query(submission["sql"])
+    agent.lesson["submitted_outputs"] = query_outputs(result)
     verdict = await asyncio.to_thread(benchmark_tasks.check, lesson["task"], submission["sql"])
-    return close_lesson(lesson, submission, verdict, answer="", code=submission["sql"], language="sql",
+    return close_lesson(agent, submission, verdict, answer="", code=submission["sql"], language="sql",
                         result=query_blocks(result))

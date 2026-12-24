@@ -161,6 +161,7 @@ export function TurnView({ turn, live, agentTitle }: { turn: Turn; live: boolean
   const showThinkingNode = !jackWaiting && live && !turn.ended && (!lastStep || (lastStep.done && lastStep.hasToolCalls));
   const steps = turn.usage ? turn.steps.length : undefined;
   const files = turnFiles(turn);
+  const fileList = files.length > 0 ? <FileList files={files} /> : null;
 
   // The agent went on by itself: no message from the user, and no new speaker to announce.
   const ownMessage = turn.auto || turn.via === turn.agent;
@@ -203,7 +204,7 @@ export function TurnView({ turn, live, agentTitle }: { turn: Turn; live: boolean
             <span>{agentTitle ?? turn.agent}</span>
           </div>
         )}
-        {isLesson && <LessonBody turn={turn} live={live} answer={answer} />}
+        {isLesson && <LessonBody turn={turn} live={live} answer={answer} download={fileList} />}
         {!isLesson && (traced.length > 0 || showThinkingNode) && (
           <ol className="trace">
             {traced.map((step) => (
@@ -235,7 +236,7 @@ export function TurnView({ turn, live, agentTitle }: { turn: Turn; live: boolean
             <Markdown text={answer} />
           </div>
         )}
-        {files.length > 0 && <FileList files={files} />}
+        {!isLesson && fileList}
         {turn.ended && turn.stopReason !== "final" && (
           <div className={`note note-${turn.stopReason === "error" ? "error" : "warning"}`}>
             {STOP_MESSAGES[turn.stopReason ?? ""] ?? turn.finalText}

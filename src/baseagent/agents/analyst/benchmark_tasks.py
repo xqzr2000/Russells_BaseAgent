@@ -125,6 +125,19 @@ def spider2_dir() -> Path:
     return Path(os.environ.get("SPIDER2_DIR") or ROOT.parent / "Spider2")
 
 
+def dabstep_revision() -> str:
+    """The version of the DABStep data every run uses."""
+    return json.loads((EVALS / "dabstep" / "data.lock.json").read_text())["revision"]
+
+
+def cost(usage: list[dict], model: str) -> float | None:
+    """USD for these turns, or None for a model without a price in ``evals/pricing.py``."""
+    pricing = _module("baseagent_evals_pricing", EVALS / "pricing.py")
+    if model not in pricing.PRICES:
+        return None
+    return sum(pricing.cost_of(turn, model) for turn in usage)
+
+
 # ---------------------------------------------------------------- the pool
 
 def _load() -> list:

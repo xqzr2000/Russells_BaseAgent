@@ -25,11 +25,14 @@ What differs from the unattended analyst:
 
 Each lesson is saved as one file, ``runs/lessons/<time>-<benchmark>-<id>.json``: the question,
 every step, the answer, the verdict and the full event log. A wrong answer is traced from it.
+After the verdict there is also ``....ipynb`` with the same name, and a download in the chat: the
+lesson as a notebook a reader can check and rerun (``lesson_notebook.py``).
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import subprocess
@@ -37,18 +40,23 @@ import time
 from pathlib import Path
 from typing import Any
 
+import nbformat
+
 from baseagent.agents import register_agent
 from baseagent.agents.analyst import agent as analyst
-from baseagent.agents.analyst import benchmark_tasks
+from baseagent.agents.analyst import benchmark_tasks, lesson_notebook
 from baseagent.agents.analyst.agent import AnalystAgent, clip, read_file
 from baseagent.agents.analyst.answer_format import rule_for
 from baseagent.agents.analyst.benchmark_tasks import BenchmarkTask, TasksMissing, Verdict
 from baseagent.agents.analyst.cards import CODE_LINES, CODE_WIDTH, card, code_problem, result_blocks, too_wide
 from baseagent.agents.analyst.lesson_prompt import python_prompt, sql_prompt
 from baseagent.agents.analyst.sql import describe_table, profile_column
+from baseagent.agents.data_science.notebook import NOTEBOOK_MIME
 from baseagent.core.agent import FollowUp, TurnResult
 from baseagent.core.events import Attachment
 from baseagent.core.tools import ToolContext, ToolError, ToolResult, tool
+
+log = logging.getLogger(__name__)
 
 LESSON_AGENT = "analyst_lesson"
 QUESTION_KEYS = ("outputs", "code", "refusals", "submission", "restarts", "queries", "described", "profiled",
@@ -157,10 +165,20 @@ def step_allowed(lesson: dict[str, Any] | None, turn: int, code: str, most_lines
                         "step.", quiet=True)
 
 
+def add_run(lesson: dict[str, Any], turn: int, title: str, why: str, code: str, language: str, outputs: list[Any],
+            error: str = "", again: bool = True) -> None:
+    """Keep code that ran, with its outputs, for the notebook. ``add_step`` marks it as a step once it
+    is on screen. ``again``: whether running failed code once more is safe (not after a timeout)."""
+    lesson["runs"].append({"kind": "failed" if error else "hidden", "turn": turn, "title": title.strip(),
+                           "why": why.strip(), "code": code.strip("\n"), "language": language, "outputs": outputs,
+                           "error": error, "again": again})
+
+
 def add_step(lesson: dict[str, Any], turn: int, title: str, why: str, code: str, language: str, text: str,
              blocks: list[dict[str, Any]]) -> Attachment:
     """Record a step that ran, and draw its card."""
     number = len(lesson["steps"]) + 1
+    lesson["runs"][-1].update(kind="step", step=number)
     lesson["steps"].append({"step": number, "turn": turn, "title": title.strip(), "why": why.strip(),
                             "code": code, "result": text})
     lesson.update(step_turn=turn, answered=False)
@@ -181,10 +199,12 @@ def submitting_allowed(agent: AnalystLessonAgent) -> dict[str, Any]:
     return lesson
 
 
-def close_lesson(lesson: dict[str, Any], submission: dict[str, Any], verdict: Verdict, **shown: Any) -> ToolResult:
-    lesson.update(submission=submission, verdict={"status": verdict.status, "how": verdict.how})
+def close_lesson(agent: AnalystLessonAgent, submission: dict[str, Any], verdict: Verdict, **shown: Any) -> ToolResult:
+    agent.lesson.update(submission=submission, verdict={"status": verdict.status, "how": verdict.how})
+    notebook = agent.notebook_attachment()
     return ToolResult(f"Verdict: {VERDICTS[verdict.status]}. Checked by: {verdict.how}. Now close the lesson.",
-                      attachments=[card("verdict", status=verdict.status, how=verdict.how, **shown)])
+                      attachments=[card("verdict", status=verdict.status, how=verdict.how, **shown),
+                                   *([notebook] if notebook else [])])
 
 
 @tool(exclusive=True, timeout=3600)  # the kernel enforces settings.tool_timeout and interrupts
@@ -211,7 +231,12 @@ async def show_step(title: str, why: str, code: str, ctx: ToolContext = None) ->
     agent.record_output(text)
     agent.state.setdefault("code", []).append(code)
     if not result.ok:  # shown as a failed call; the step isn't used up, so he can fix it now
+        error = result.error or result.status
+        output = nbformat.v4.new_output("error", ename=error.split(":")[0], evalue=error.partition(": ")[2],
+                                        traceback=[error])
+        add_run(lesson, ctx.turn, title, why, code, "python", [output], error, again=result.status == "error")
         return ToolResult(clip(text), is_error=True)
+    add_run(lesson, ctx.turn, title, why, code, "python", result.outputs)
     blocks = result_blocks(result)
     problem = too_wide(blocks)
     if problem and lesson["too_wide_turn"] != ctx.turn:  # asked once per message, then shown as it is
@@ -240,19 +265,22 @@ def submit_answer(answer: str, summary: str, ctx: ToolContext = None) -> ToolRes
     analyst.submit_answer.handler(answer=answer, summary=summary, ctx=ctx)
     submission = agent.state["submission"]
     verdict = benchmark_tasks.check(lesson["task"], submission["answer"])
-    return close_lesson(lesson, submission, verdict, answer=submission["answer"])
+    return close_lesson(agent, submission, verdict, answer=submission["answer"])
 
 
 # ---------------------------------------------------------------- the agent
 
-def code_version(root: Path) -> str | None:
-    """The commit a lesson ran on, with "-dirty" for uncommitted changes."""
+def git(root: Path, *command: str) -> str | None:
     try:
-        done = subprocess.run(["git", "describe", "--always", "--dirty", "--exclude", "*"], cwd=root,
-                              capture_output=True, text=True, timeout=10)
+        done = subprocess.run(["git", *command], cwd=root, capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return done.stdout.strip() or None
+
+
+def code_version(root: Path) -> str | None:
+    """The commit a lesson ran on, with "-dirty" for uncommitted changes."""
+    return git(root, "describe", "--always", "--dirty", "--exclude", "*")
 
 
 @register_agent
@@ -303,7 +331,8 @@ class AnalystLessonAgent(AnalystAgent):
         name = f"{time.strftime('%Y%m%d-%H%M%S')}-{task.benchmark.lower()}-{task.task_id}.json"
         self.lesson = {"task": task, "drawn": drawn, "started_turn": turn, "step_turn": None, "too_wide_turn": None,
                        "long_code_turn": None, "answered": False, "steps": [], "submission": None, "verdict": None,
-                       "file": name, "first_event": len(self.transcript), "code_version": code_version(analyst.ROOT)}
+                       "file": name, "first_event": len(self.transcript), "code_version": code_version(analyst.ROOT),
+                       "commit": git(analyst.ROOT, "rev-parse", "HEAD"), "runs": [], "when": time.strftime("%Y-%m-%d")}
 
     def lesson_record(self) -> dict[str, Any]:
         lesson = self.lesson
@@ -313,7 +342,8 @@ class AnalystLessonAgent(AnalystAgent):
             "question": task.question, "guidelines": task.guidelines, "database": task.database,
             "knowledge": task.knowledge_name, "drawn_at_random": lesson["drawn"],
             "verdict": lesson["verdict"], "submission": lesson["submission"], "steps": lesson["steps"],
-            "model": self.settings.model, "code_version": lesson["code_version"], "session": self.session_id,
+            "model": self.settings.model, "code_version": lesson["code_version"], "commit": lesson["commit"],
+            "session": self.session_id,
             "events": self.transcript[lesson["first_event"]:],
         }
 
@@ -325,6 +355,44 @@ class AnalystLessonAgent(AnalystAgent):
             folder.mkdir(parents=True, exist_ok=True)
             (folder / self.lesson["file"]).write_text(
                 json.dumps(self.lesson_record(), indent=2, ensure_ascii=False, default=str) + "\n")
+        if self.lesson and self.lesson["verdict"]:
+            self.save_notebook()  # again after every message: with his closing words, and later questions
+
+    # ------------------------------------------------------------ the notebook
+
+    def save_notebook(self) -> Path | None:
+        """Write the lesson as a notebook: in the workspace, for the download, and beside its log. A
+        problem here must not end the lesson, so it is logged and there is no download."""
+        lesson = self.lesson
+        name = Path(lesson["file"]).with_suffix(".ipynb").name
+        try:
+            record = self.lesson_record()
+            usage = [e["usage"] for e in record["events"] if e["type"] == "turn_end"]
+            notebook = lesson_notebook.build(
+                record, lesson["runs"], database_file=self.database.path.name if self.database else "",
+                revision=benchmark_tasks.dabstep_revision(), when=lesson["when"],
+                cost=benchmark_tasks.cost(usage, self.settings.model),
+                submitted_outputs=lesson.get("submitted_outputs"),
+                is_question=lambda message: not (GO_ON.fullmatch(message.strip()) or SAYS_SUBMIT.search(message)
+                                                 or ONE_AT_A_TIME.search(message) or BY_ITSELF.search(message)))
+            # A folder per lesson: the download keeps the readable name, also for the same question twice.
+            task: BenchmarkTask = lesson["task"]
+            path = self.workspace.resolve(f"lessons/{Path(name).stem}/{task.benchmark}_{task.task_id}_lesson.ipynb")
+            targets = [path, *([self.log_dir / "lessons" / name] if self.log_dir else [])]
+            for target in targets:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                part = target.with_name(f".{target.name}.part")
+                nbformat.write(notebook, str(part))
+                os.replace(part, target)  # a download never sees half a file
+            return path
+        except Exception:  # noqa: BLE001
+            log.exception("The lesson's notebook could not be written")
+            return None
+
+    def notebook_attachment(self) -> Attachment | None:
+        path = self.save_notebook()
+        url = self.workspace.url(path) if path else None
+        return Attachment(kind="file", mime=NOTEBOOK_MIME, title=path.name, url=url) if url else None
 
     # ------------------------------------------------------------ the Python session
 

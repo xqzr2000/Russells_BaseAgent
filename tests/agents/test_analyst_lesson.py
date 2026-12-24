@@ -9,7 +9,9 @@ import asyncio
 import json
 import sqlite3
 from collections import Counter
+from pathlib import Path
 
+import nbformat
 import pytest
 from fastapi.testclient import TestClient
 
@@ -17,10 +19,12 @@ from baseagent import ScriptedLLM
 from baseagent.agents.analyst import agent as analyst_module
 from baseagent.agents.analyst import benchmark_tasks
 from baseagent.agents.analyst import lesson as lesson_module
+from baseagent.agents.analyst import lesson_notebook
 from baseagent.agents.analyst.cards import query_blocks, table_block
 from baseagent.agents.analyst.agent import AnalystAgent
 from baseagent.agents.analyst.lesson import AnalystLessonAgent
 from baseagent.agents.analyst.sql import QueryResult
+from baseagent.agents.data_science.kernel import KernelSandbox
 from baseagent.core.workspace import Workspace
 from baseagent.server.app import create_app
 
@@ -143,7 +147,7 @@ def tool_ends(agent, turn=None):
 
 
 def card_of(event):
-    assert [a["kind"] for a in event["attachments"]] == ["card"]
+    assert [a["kind"] for a in event["attachments"]] in (["card"], ["card", "file"])  # file: the notebook
     return json.loads(event["attachments"][0]["data"])
 
 
@@ -757,3 +761,134 @@ async def test_a_sql_step_that_cant_be_read_is_sent_back_once(spider2, lesson):
     assert refused["quiet"] and "at most 30 lines" in refused["content"] and card_of(shown)["number"] == 2
     denied = tool_ends(agent, turn=5)[0]
     assert denied["is_error"] and "read-only" in denied["content"]
+
+
+# ---------------------------------------------------------------- the notebook
+
+def saved_notebook(tmp_path, name):
+    path, = (tmp_path / "runs" / "lessons").glob(f"*-{name}.ipynb")
+    notebook = nbformat.read(path, as_version=4)
+    nbformat.validate(notebook)
+    return notebook
+
+
+def shown_in(cell):
+    """A code cell's outputs as text."""
+    return "".join(o.get("text") or o.get("evalue") or o.get("data", {}).get("text/plain", "")
+                   for o in cell.outputs).strip()
+
+
+async def rerun(notebook, folder):
+    """Run the notebook from the top in ``folder``: the outputs of every cell that ran in the lesson."""
+    kernel, again = KernelSandbox(), []
+    await kernel.start(folder)
+    try:
+        for cell in notebook.cells:
+            if cell.cell_type == "code":
+                result = await kernel.execute(cell.source, timeout=60)
+                if not cell.source.startswith("%%expect_error"):
+                    assert result.ok, result.text()
+                if cell.execution_count:
+                    again.append(shown_in(nbformat.v4.new_code_cell("", outputs=result.outputs)))
+    finally:
+        await kernel.shutdown()
+    return again
+
+
+FAILS = "df = pd.read_csv('datasets/dabstep/payments.csv')\nseen = 3\nprint(oops)"
+WIDE = "w = pd.DataFrame([range(21)], columns=[f'c{i}' for i in range(21)])\ndisplay(w)"
+USES_BOTH = ("print(seen, w.shape[1])\ndisplay(df[['issuing_country', 'eur_amount']])\n"
+             "print(len(filter_rules([{'aci': []}, {'aci': ['B']}], aci='A')))")
+
+
+async def test_the_notebook_holds_the_whole_lesson_and_runs_again(repo, chat, tmp_path):
+    send = chat([call("draw_task", {"task": "5"}), call("read_file", {"path": "datasets/dabstep/manual.md"}),
+                 say("## The plan\nIt costs $5, or $6. Shall I start?"), say("MCC is a code."),
+                 step(FAILS, title="A typo"), step(WIDE), step(USES_BOTH, title="Look"), say("**Next:** count."),
+                 step(title="Count"), say(LAST), submit(), say("It was right.\n\n**What to remember:** look first."),
+                 say("Because."), call("draw_task", {"task": "60"}), say("A new one.")])
+    send("Show me DABStep 5")
+    send("what is an MCC?")
+    end = [e for e in send("yes") if e["type"] == "tool_end"][-1]
+    link = next(a for a in end["attachments"] if a["kind"] == "file")
+    assert link["title"] == "DABStep_5_lesson.ipynb" and link["url"].endswith("-dabstep-5/DABStep_5_lesson.ipynb")
+    send("why?")
+    send("another, DABStep 60")
+
+    notebook = saved_notebook(tmp_path, "dabstep-5")
+    text = "\n\n".join(c.source for c in notebook.cells if c.cell_type == "markdown")
+    order = ["# DABStep 5 (easy), step by step", "**Right.** His answer: `NL`", "## The question\n",
+             "> Which issuing country", "## The question explained", "*Looked at first: `manual.md`.*",
+             "### The plan\nIt costs \\$5, or \\$6.", "> what is an MCC?", "MCC is a code.",
+             "### This try failed · A typo", "wasn't shown", "## Step 1 · Look", "**Next:** count.",
+             "## Step 2 · Count", "## Submitted: right", "**What to remember:** look first.", "> why?", "Because.",
+             "## How this lesson was run", "asked for by number"]
+    positions = [text.find(part) for part in order]
+    assert -1 not in positions and positions == sorted(positions), dict(zip(order, positions))
+    assert "A new one" not in text and "another, DABStep 60" not in text  # the next lesson isn't in it
+
+    setup, failed, hidden, look, count = [c for c in notebook.cells if c.cell_type == "code"]
+    assert setup.execution_count is None and not setup.outputs  # it didn't run in the lesson
+    assert "from rule_tables import filter_rules\n" in setup.source and "/blob/" not in setup.source
+    assert failed.source == "%%expect_error\n" + FAILS and shown_in(failed) == "name 'oops' is not defined"
+    assert hidden.source == "%%capture\n" + WIDE and not hidden.outputs
+    assert look.source == USES_BOTH and count.source == COUNT
+
+    folder = tmp_path / "reader"
+    (folder / "datasets").mkdir(parents=True)
+    (folder / "datasets" / "dabstep").symlink_to(repo / "data" / "dabstep" / "data" / "context")
+    helpers = Path(lesson_notebook.__file__).parents[2] / "datatools" / "rule_tables.py"
+    assert helpers.as_posix().endswith(lesson_notebook.HELPERS_FILE)
+    (folder / "rule_tables.py").write_text(helpers.read_text())
+    assert await rerun(notebook, folder) == [shown_in(c) for c in (failed, hidden, look, count)]
+
+
+@pytest.mark.parametrize("submitted, cells", [(TOTALS + ";", 1), (TOTALS.replace("SUM", "MAX"), 2)])
+async def test_a_sql_lesson_as_a_notebook(spider2, chat, tmp_path, submitted, cells):
+    send = chat([call("draw_task", {"task": "Spider 29"}), call("describe_table", {"table": "orders"}), say("Start?"),
+                 query("SELECT price FROM orders", "A typo"), query(), say("**My answer:** the table."),
+                 hand_in(submitted), say("Closed.")])
+    send("Show me Spider 29")
+    send("yes")
+    notebook = saved_notebook(tmp_path, "spider-local029")
+    text = "\n\n".join(c.source for c in notebook.cells if c.cell_type == "markdown")
+    assert "Database: `Shop-A`" in text and "the table `orders`" in text
+    assert "```sql\nSELECT price FROM orders\n```" in text and "no such column: price" in text
+    assert ("is the one in step 1" in text) == (cells == 1)
+    code = [c for c in notebook.cells if c.cell_type == "code"]
+    assert len(code) == 1 + cells and code[1].source == "%%query\n" + TOTALS
+    assert shown_in(code[1]).startswith("2 rows") and "Ann" in shown_in(code[1])
+    everything = json.dumps(notebook)
+    assert str(spider2) not in everything and "evaluation_suite" not in everything  # no path to the answers
+    folder = tmp_path / "reader"
+    folder.mkdir()
+    database, = spider2.rglob("*.sqlite")
+    (folder / database.name).write_bytes(database.read_bytes())
+    assert await rerun(notebook, folder) == [shown_in(c) for c in code[1:]]
+
+
+def test_no_notebook_before_the_verdict_and_a_problem_with_it_doesnt_end_the_lesson(chat, tmp_path, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(lesson_notebook, "build", broken)
+    send = chat([call("draw_task", {"task": "5"}), say("Start?"), step(), say(LAST), submit(), say("It was right.")])
+    send("Show me DABStep 5")
+    assert not list(tmp_path.rglob("*.ipynb"))
+    lesson = send("yes")
+    assert lesson[-1]["final_text"] == "It was right." and lesson[-1]["stop_reason"] == "final"
+    verdict = [e for e in lesson if e["type"] == "tool_end"][-1]
+    assert [a["kind"] for a in verdict["attachments"]] == ["card"] and not list(tmp_path.rglob("*.ipynb"))
+
+
+def test_skill_text_stays_out_of_the_notebook(chat, tmp_path, monkeypatch):
+    folder = tmp_path / "skills" / "secret-method"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text("---\nname: secret-method\ndescription: A method.\n---\nPRIVATE STEPS\n")
+    monkeypatch.setattr(AnalystLessonAgent, "optional_skills_dirs", (tmp_path / "skills",))
+    send = chat([call("draw_task", {"task": "5"}), call("invoke_skill", {"name": "secret-method"}), say("Start?"),
+                 step(), say(LAST), submit(), say("Done.")])
+    send("Show me DABStep 5")
+    send("yes")
+    everything = json.dumps(saved_notebook(tmp_path, "dabstep-5"))
+    assert "his notes on secret method" in everything and "PRIVATE STEPS" not in everything

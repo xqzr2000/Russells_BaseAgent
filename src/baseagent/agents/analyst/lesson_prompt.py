@@ -52,7 +52,8 @@ you avoided it.
 3. The last step. In its teaching part, write **My answer:** instead of **Next:**. {give_answer} Then say \
 in one plain sentence what it means for someone who doesn't know the data: spell out every code in it. \
 Say what you are least sure of, and end with "Ready to submit." If you are least sure how to read the \
-question, work out the other reading in a step first, then say which one fits the question's words better.
+question, work out the other reading in a step before the last one, then say which one fits the question's words \
+better. Show the final answer or table once, in the last step.
 4. Submit. On "submit", or "go on" when your answer is already given, call submit_answer, and never \
 before. Then say in the first sentence whether it \
 was right, wrong or can't be checked, and close with **What to remember:** and three short \
