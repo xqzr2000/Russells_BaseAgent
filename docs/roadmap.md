@@ -22,11 +22,16 @@ Settings. See the [build log](../showcase/BUILD_LOG.md) for progress.
 | Nov 30 – Dec 5 | Close the card-classifier task: last harness fixes, one confirming run | done |
 | Dec 9 – Dec 13 | **DABStep**: a multi-step data-analysis benchmark over documents and tables. 51.1% → 79.3% (mean of two runs) over five versions ([showcase](../showcase/02-dabstep/)) | done |
 | Dec 14 – Dec 23 | **Spider 2.0-Lite**, SQLite part: text-to-SQL, with a held-out set of databases the agent never saw. Dev 78% → 89% over four versions; the gain is not shown to carry over to the new databases ([showcase](../showcase/03-spider/)) | done |
+| Now | **Lessons**: Jack draws a random DABStep or Spider question and the data analyst solves it on screen, step by step, for the showcase. Wrong answers are traced and fixed | in progress |
 | Next, until DABStep's new version is out | **Kaggle Playground**: one tabular competition, done well (fixed CV split, a baseline, one idea per experiment, a final submission) | planned |
-| When released | **DABStep, new version**: v1, v5 without its skills, and v5, twice each and unchanged, on questions none of them has seen ([plan and prediction](review-and-reflection-20261223.md)); then improvement rounds on the data analyst | planned |
+| When released | **DABStep, new version**: our newest data analyst, on questions he has never seen; then improvement rounds | planned |
 | May 3 – Jun 30 | Deploy, monitor, A/B test two harness versions; Jack's recruiter abilities; public URL | committed |
 
 Russell has about 3 hours a week, so a few tasks done well beat many done fast.
+
+**Changed on 2026-12-23, later:** scores alone don't show an employer what the agent can do, so
+lessons come before Kaggle. The analyst also keeps being developed until DABStep's new version is
+out, instead of being frozen at v5: the newest version is the one that gets tested there.
 
 **Changed on 2026-12-23:** Spider closed three months ahead of plan (it had until Mar 28). The held-out
 set can be used only once, so more rounds would have no honest test left. Schema search (RAG) was

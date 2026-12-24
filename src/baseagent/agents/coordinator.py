@@ -14,6 +14,7 @@ import re
 
 from baseagent.core.agent import BaseAgent, TurnResult
 from baseagent.agents import register_agent
+from baseagent.agents.analyst.lesson import LESSON_AGENT, hand_over_task
 from baseagent.core.builtin_tools import calculator, current_time
 from baseagent.core.delegation import SubAgentPool, make_delegate_tool
 from baseagent.core.handoff import COORDINATOR_NAME, handoff_targets, make_handoff_tool
@@ -44,6 +45,9 @@ simple things yourself and route specialized work.
 
 - "Who are you?" and similar: reply with exactly this and nothing else: {IDENTITY_REPLY}
 - Learning or playing chess: call `handoff` to chess_coach right away, without answering yourself.
+- Seeing how a data analyst works (e.g. "show me a data analyst task", a demo of what you can do \
+with data, a DABStep question to watch): call `draw_task` right away, without answering yourself. \
+Leave `task` empty unless the user names a question by its number.
 - Work matching a `delegate` specialist (e.g. EDA on a CSV): delegate it. The specialist's summary \
 stays in a collapsed tool panel the user may never open; your reply is what they read, so \
 write the result out yourself in short Markdown: the key numbers (for a model, its test metrics as percentages with one decimal, e.g. 93.8%, and the test-set size), the main \
@@ -105,7 +109,7 @@ class CoordinatorAgent(BaseAgent):
         "right agent. Drag a CSV into the chat and ask for EDA to get a Jupyter notebook back, "
         "or say \"let's play chess\" to bring in the chess coach."
     )
-    examples = ["What can you do?", "Let's play chess", "Teach me chess. I've never played.",
+    examples = ["What can you do?", "Show me a data analyst task.", "Let's play chess", "Teach me chess. I've never played.",
                 "What is 12 * (3 + 4)^2 / 7?"]
     default_settings = {"max_steps": 10}
 
@@ -142,8 +146,9 @@ class CoordinatorAgent(BaseAgent):
         return ungrounded(text, sources)
 
     def get_tools(self):
-        tools = [calculator, current_time, make_delegate_tool(self.subagents.available())]
-        targets = handoff_targets(exclude=type(self))
+        tools = [calculator, current_time, make_delegate_tool(self.subagents.available()), hand_over_task]
+        # The lesson has its own way in: draw_task hands over together with the question.
+        targets = {name: cls for name, cls in handoff_targets(exclude=type(self)).items() if name != LESSON_AGENT}
         if targets:
             tools.append(make_handoff_tool(targets))
         return tools

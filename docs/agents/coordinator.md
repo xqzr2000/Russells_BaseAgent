@@ -12,6 +12,7 @@ Code: [`src/baseagent/agents/coordinator.py`](../../src/baseagent/agents/coordin
 | --- | --- | --- |
 | A quick answer, arithmetic, the date | Answers himself | `calculator`, `current_time` |
 | Work a specialist does (EDA on a CSV, a model on a Kaggle dataset) | Delegates a self-contained task, waits for the result, and restates it: key numbers with the test-set size, caveats, downloads by name | `delegate` |
+| To see how a data analyst works | Draws a random benchmark question and hands the chat to the data analyst, who solves it [step by step](analyst.md#lessons-a-question-solved-on-screen) | `draw_task` |
 | To learn or play chess | Hands the whole chat to the chess coach | `handoff` |
 
 Adding a specialist needs no change to Jack: any agent with `delegatable = True` appears

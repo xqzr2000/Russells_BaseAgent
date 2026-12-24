@@ -424,14 +424,15 @@ class AnalystAgent(BaseAgent):
             tables = self.database.tables()
             return SQL_PROMPT.format(database=self.database.name, count=len(tables),
                                      tables=", ".join(tables), view_rows=VIEW_ROWS)
-        if self.datasets:
-            lines = ["- Datasets (read-only):"]
-            for name, files in self.datasets.items():
-                lines.append(f"  - {DATASETS_DIR}/{name}/: " + ", ".join(files))
-            datasets = "\n".join(lines)
-        else:
-            datasets = "- No shared datasets are linked in this chat."
-        return SYSTEM_PROMPT.format(datasets=datasets, na=NOT_APPLICABLE)
+        return SYSTEM_PROMPT.format(datasets=self.dataset_lines(), na=NOT_APPLICABLE)
+
+    def dataset_lines(self) -> str:
+        """The linked datasets and their files, for the prompt."""
+        if not self.datasets:
+            return "- No shared datasets are linked in this chat."
+        return "\n".join(["- Datasets (read-only):",
+                          *(f"  - {DATASETS_DIR}/{name}/: " + ", ".join(files)
+                            for name, files in self.datasets.items())])
 
     def get_tools(self):
         if self.sql_mode:

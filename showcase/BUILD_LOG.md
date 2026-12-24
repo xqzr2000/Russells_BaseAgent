@@ -2,6 +2,14 @@
 
 Newest first. Task entries link their folder; PR numbers link the code.
 
+## 2026-12-23 · Lessons: the data analyst solves a question on screen
+
+- Jack draws a random DABStep question and hands over to the data analyst, who explains it, does one
+  step per message with the code, the result and what it teaches, and submits when told to.
+- The answer is checked against the published answer or our own scored runs. He gets only the
+  verdict, and every lesson is saved so a wrong answer can be traced.
+- → [data analyst](../docs/agents/analyst.md#lessons-a-question-solved-on-screen)
+
 ## 2026-12-14 – 12-23 · Task 03: Spider 2.0-Lite, with a held-out set
 
 - 135 text-to-SQL questions, split by database before the first run: 45 dev, 90 held out

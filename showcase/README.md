@@ -12,7 +12,7 @@ Pick a task you're interested in and open its folder:
 | 02 | [DABStep benchmark](02-dabstep/): 450 data-analysis questions, 51.1% → 79.3% (mean of two runs) over five versions | Improving an agent in a way that can be measured: failure analysis, skills, tested tools, repeat runs, predictions written before each run | closed 2026-12-13 |
 | 03 | [Spider 2.0-Lite](03-spider/), SQLite part: 135 text-to-SQL questions over 30 databases | Testing on data the agent never saw: dev 78% → 89%, not shown to carry over to 19 new databases (59% → 57% as scored, 62% after rerunning one crashed database) | closed 2026-12-23 |
 | — | Kaggle Playground: one tabular competition | A classic DS task end to end: CV split, baseline, experiments, submission | planned, next |
-| — | DABStep, new version | The v5 harness on unseen questions, then improvement rounds | planned, when released |
+| — | DABStep, new version | Our newest data analyst on unseen questions, then improvement rounds | planned, when released |
 
 ## In each task folder
 
