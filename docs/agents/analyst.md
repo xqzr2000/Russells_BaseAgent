@@ -113,6 +113,8 @@ benchmark runs keep exactly the prompt and tools they were measured with.
 - **A check isn't a verdict.** Before an answer goes in, the unattended checks can come back with a question
   (a format, a column named like the question's words). In a lesson that says plainly that nothing was handed
   in. If he stops there anyway, he is told once more to submit.
+- **What is submitted has been on screen.** A SQL answer has to be the query of a step, or give the same result.
+  To change his mind he shows the other query as a step, compares the two and answers again.
 - **He doesn't know the answer.** The check returns only the verdict. His Python session can't open
   the repo's answer files, use the network or start programs. This stops him looking something
   up; it isn't a full sandbox. For a Spider question he has no Python and no files, only that question's

@@ -730,9 +730,48 @@ def test_a_spider_lesson_from_jack(spider2, chat):
     assert lesson[-1]["final_text"] == "It was right."
 
 
-async def test_a_query_our_check_asks_about_can_be_handed_in_again(spider2, lesson):
+LARGEST = TOTALS.replace("SUM", "MAX")
+
+
+def test_only_an_answer_the_viewer_has_seen_is_handed_in(spider2, chat):
+    """Spider local355, Dec 23: after a question from our check, a right answer on screen was swapped for a
+    query nobody had seen."""
+    send = chat([call("draw_task", {"task": "Spider 29"}), say("Start?"), query(LARGEST), say("**My answer:** 10.5 and 7."),
+                 hand_in(TOTALS.replace("SUM", "MIN")), hand_in(TOTALS), query(), hand_in(),
+                 say("**What this tells us:** sums differ.\n\n**My answer:** 15 and 7."), hand_in(), say("It was right.")])
+    send("Show me Spider 29")
+    events = send("yes")
+    assert [m for m, _ in turns(events)] == ["yes", "submit", "submit"]
+    ends = [e for e in events if e["type"] == "tool_end"]
+    assert [("hasn't seen" in e["content"], "first explain" in e["content"]) for e in ends[1:5]] == [
+        (True, False), (True, False), (False, False), (False, True)]
+    assert card_of(ends[-1])["status"] == "right" and card_of(ends[-1])["code"] == TOTALS
+
+
+async def test_a_message_that_is_complete_ends_there(lesson):
+    """He wrote the teaching part and called the next step at once: the text isn't asked for twice."""
+    def also(text, reply):
+        return {**reply, "content": text}
+    taught = "**What this tells us:** NL leads.\n\n**Next:** check it."
+    agent = lesson([call("draw_task", {"task": "5"}), say("Start?"), step(), also(taught, step(title="Too fast")),
+                    step(title="Check"), also(LAST, submit()), submit(), say("It was right.")])
+    try:
+        await agent.run("5")
+        first = await agent.run("next")
+        assert first.final_text == taught and first.stop_reason == "final"
+        last = await agent.run("next")
+        assert last.final_text == LAST and agent.lesson["verdict"] is None and agent.lesson["answered"]
+        assert (await agent.run("go on")).final_text == "It was right."
+        assert [s["title"] for s in agent.lesson["steps"]] == ["Count the payments", "Check"]
+        assert sum(e["content"].startswith("Not run: it comes with") and e["quiet"] for e in tool_ends(agent)) == 2
+    finally:
+        await agent.close()
+
+
+async def test_a_query_our_check_asks_about_can_be_handed_in_again(spider2, lesson, monkeypatch):
+    monkeypatch.setattr("baseagent.agents.analyst.sql.column_hints", lambda *_: ["the question names 'x', not used"])
     agent = lesson([call("draw_task", {"task": "Spider 29"}), say("Start?"), query(), say("**My answer:** Ann 15."),
-                    hand_in("SELECT name FROM customers WHERE 0"), hand_in(), say("It was right.")])
+                    hand_in(), hand_in(), say("It was right.")])
     try:
         for message in ("Spider 29", "next", "submit"):
             await agent.run(message)
@@ -877,7 +916,7 @@ async def test_the_notebook_holds_the_whole_lesson_and_runs_again(repo, chat, tm
     assert await rerun(notebook, folder) == [shown_in(c) for c in (failed, hidden, look, count)]
 
 
-@pytest.mark.parametrize("submitted, cells", [(TOTALS + ";", 1), (TOTALS.replace("SUM", "MAX"), 2)])
+@pytest.mark.parametrize("submitted, cells", [(TOTALS + ";", 1), (TOTALS.replace("total", "sum_of_amounts"), 2)])
 async def test_a_sql_lesson_as_a_notebook(spider2, chat, tmp_path, submitted, cells):
     send = chat([call("draw_task", {"task": "Spider 29"}), call("describe_table", {"table": "orders"}), say("Start?"),
                  query("SELECT price FROM orders", "A typo"), query(), say("**My answer:** the table."),

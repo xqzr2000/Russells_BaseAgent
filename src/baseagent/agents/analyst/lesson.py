@@ -82,6 +82,7 @@ GO_ON = re.compile(
     r"automatically)\b\W*)+", re.IGNORECASE)
 ONE_AT_A_TIME = re.compile(r"\bone (?:step |card )?(?:at a time|by one)\b|\bwait (?:for me|after each)\b", re.IGNORECASE)
 BY_ITSELF = re.compile(r"\bthe rest\b|\bby yourself\b|\bon your own\b|\bautomatic", re.IGNORECASE)
+TEACHES = re.compile(r"\*\*what this tells us\b", re.IGNORECASE)
 GIVES_ANSWER = re.compile(r"\*\*my answer\b|^my answer\s*:", re.IGNORECASE | re.MULTILINE)
 
 VERDICTS = {"right": "right", "wrong": "wrong", "unchecked": "can't be checked"}
@@ -158,6 +159,18 @@ def draw_task(task: str = "", ctx: ToolContext = None) -> ToolResult:
     return ToolResult(note or "A new question. First I'll explain it.", attachments=[shown], end_turn=True)
 
 
+def finished_message(ctx: ToolContext, *, answer: bool = False) -> ToolResult | None:
+    """He wrote the whole message and called the next tool in one go. End the message there: sent back, he
+    wrote the same text again, and it vanished from the screen and reappeared (5 of 8 steps, Dec 23)."""
+    lesson, history = ctx.agent.lesson, ctx.agent.memory.history
+    written = (history[-1].get("content") or "") if history and history[-1].get("role") == "assistant" else ""
+    if lesson is None or lesson["step_turn"] != ctx.turn or lesson["verdict"]:
+        return None
+    if not (GIVES_ANSWER.search(written) or (TEACHES.search(written) and not answer)):
+        return None
+    return ToolResult(written.strip(), end_turn=True, quiet=True)
+
+
 def step_allowed(lesson: dict[str, Any] | None, turn: int, code: str, most_lines: int) -> None:
     """Raise the reason a step can't run now: too early, a second one, or code too long to read."""
     if lesson is None:
@@ -209,15 +222,30 @@ def submitting_allowed(agent: AnalystLessonAgent) -> dict[str, Any]:
     message = agent.state.get("user_message", "")
     if not SAYS_SUBMIT.search(message) and not (lesson["answered"] and GO_ON.fullmatch(message)):
         raise ToolError("Not yet: give your answer in a message first (**My answer:**), and end it there.", quiet=True)
+    if lesson["step_turn"] == agent.turn:
+        raise ToolError("Not yet: first explain the step you just showed and give your answer (**My answer:**). It is "
+                        "handed in with the next message.", quiet=True)
     return lesson
 
 
 def not_handed_in(problem: ToolError) -> ToolError:
     """A refusal by the unattended checks, in words that can't be taken for the verdict. He once told the
     viewer "It was wrong" on "Answer not accepted yet" and stopped: no verdict, no notebook (Dec 23)."""
-    return ToolError(f"Not handed in, so there is NO verdict yet. This is only a check of ours with a question; it "
-                     f"doesn't know whether the answer is right. {problem} Do that now, in this same message, before "
-                     "you write anything to the viewer. If you change the answer, say so after the verdict.")
+    return ToolError(f"Not handed in, so there is NO verdict yet. This is only a check of ours with a question: it "
+                     f"compares names and formats, and doesn't know whether the answer is right. {problem} Decide now, "
+                     "in this same message. If your answer holds, call submit_answer again with it: a column with a "
+                     "matching name is no reason to drop a result you have checked. If you think it is wrong, don't "
+                     "swap it unseen: show the other way with show_step, compare the two results for the viewer, and "
+                     "give **My answer:** again.")
+
+
+def not_seen() -> ToolError:
+    """The answer on screen is the one that counts. After a question from our check he once replaced it with a
+    query nobody had seen, not even he its result; the one on screen had been right (Dec 23)."""
+    return ToolError("Not handed in, so there is NO verdict yet: the viewer hasn't seen this query's result. Submit the "
+                     "query of a step you showed. If you now think this one is right, show it with show_step, compare "
+                     "its result with your earlier answer, say which is right and why, and give **My answer:** again.",
+                     quiet=True)
 
 
 def close_lesson(agent: AnalystLessonAgent, submission: dict[str, Any], verdict: Verdict, **shown: Any) -> ToolResult:
@@ -241,6 +269,8 @@ async def show_step(title: str, why: str, code: str, ctx: ToolContext = None) ->
     """
     agent: AnalystLessonAgent = ctx.agent
     lesson = agent.lesson
+    if done := finished_message(ctx):
+        return done
     step_allowed(lesson, ctx.turn, code, CODE_LINES)
     await agent.ensure_kernel()
     result = await agent.kernel.execute(code, timeout=agent.settings.tool_timeout)
@@ -281,6 +311,8 @@ def submit_answer(answer: str, summary: str, ctx: ToolContext = None) -> ToolRes
             rules. Required.
     """
     agent: AnalystLessonAgent = ctx.agent
+    if done := finished_message(ctx, answer=True):
+        return done
     lesson = submitting_allowed(agent)
     # The same format and evidence checks as in the unattended runs; a problem is refused once.
     try:
@@ -471,6 +503,8 @@ class AnalystLessonAgent(AnalystAgent):
 
     def format_observation(self, result: ToolResult) -> str:
         """Shared tools and skills call the lesson's tools by their unattended names."""
+        if result.end_turn and result.quiet:  # finished_message
+            return "Not run: it comes with the next message. This one ends with what you wrote."
         text = super().format_observation(result)
         for name, here in (("run_python", "show_step"), ("run_sql", "show_step"), ("submit_sql", "submit_answer")):
             text = text.replace(name, here)
@@ -516,7 +550,8 @@ class AnalystLessonAgent(AnalystAgent):
             return None
         if self._auto_turns >= MAX_AUTO_TURNS:
             return None
-        submitted = self.state.get("user_message") in (SUBMIT, SUBMIT_AGAIN)  # and still no verdict
+        # Asked to submit, and neither a verdict nor another step came of it.
+        submitted = self.state.get("user_message") in (SUBMIT, SUBMIT_AGAIN) and lesson["step_turn"] != self.turn
         if lesson["answered"]:
             message = SUBMIT_AGAIN if submitted else SUBMIT
         elif len(lesson["steps"]) >= WRAP_UP_STEPS:

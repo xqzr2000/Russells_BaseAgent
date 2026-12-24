@@ -12,9 +12,9 @@ from typing import TYPE_CHECKING
 from baseagent.agents.analyst import benchmark_tasks, sql as unattended
 from baseagent.agents.analyst.cards import MAX_COLUMNS, SQL_LINES, query_blocks, too_wide
 from baseagent.agents.analyst.lesson import (
-    add_run, add_step, close_lesson, not_handed_in, step_allowed, submitting_allowed,
+    add_run, add_step, close_lesson, finished_message, not_handed_in, not_seen, step_allowed, submitting_allowed,
 )
-from baseagent.agents.analyst.lesson_notebook import query_outputs
+from baseagent.agents.analyst.lesson_notebook import query_outputs, same_query
 from baseagent.agents.analyst.sql import QUERY_SECONDS, format_result
 from baseagent.core.tools import ToolContext, ToolError, ToolResult, tool
 
@@ -22,6 +22,12 @@ if TYPE_CHECKING:
     from baseagent.agents.analyst.lesson import AnalystLessonAgent
 
 CHECK_SECONDS = 900  # the query runs again for its full result, then Spider2's evaluator starts
+
+
+def rows_of(text: str) -> list[str]:
+    """A formatted result without its column names, which a query can change and still be the same answer."""
+    lines = text.splitlines()
+    return lines[:1] + lines[3:]
 
 
 @tool(name="show_step", exclusive=True, timeout=QUERY_SECONDS + 15)
@@ -37,6 +43,8 @@ async def show_query(title: str, why: str, sql: str, ctx: ToolContext = None) ->
     """
     agent: AnalystLessonAgent = ctx.agent
     lesson = agent.lesson
+    if done := finished_message(ctx):
+        return done
     step_allowed(lesson, ctx.turn, sql, SQL_LINES)
     result = await agent.database.query(sql)
     agent.state.setdefault("queries", []).append(sql)
@@ -68,7 +76,13 @@ async def submit_query(sql: str, summary: str, ctx: ToolContext = None) -> ToolR
             definitions. Required.
     """
     agent: AnalystLessonAgent = ctx.agent
+    if done := finished_message(ctx, answer=True):
+        return done
     lesson = submitting_allowed(agent)
+    if not any(same_query(step["code"], sql) for step in lesson["steps"]):
+        result = await agent.database.query(sql)
+        if result.ok and rows_of(format_result(result)) not in [rows_of(step["result"]) for step in lesson["steps"]]:
+            raise not_seen()
     # The same checks as in the unattended runs; a problem is refused once.
     try:
         await unattended.submit_sql.handler(sql=sql, summary=summary, ctx=ctx)
@@ -76,6 +90,8 @@ async def submit_query(sql: str, summary: str, ctx: ToolContext = None) -> ToolR
         raise not_handed_in(problem) from None
     submission = agent.state["submission"]
     result = await agent.database.query(submission["sql"])
+    if result.total == 1:
+        submission["only_row"] = list(result.rows[0])
     agent.lesson["submitted_outputs"] = query_outputs(result)
     verdict = await asyncio.to_thread(benchmark_tasks.check, lesson["task"], submission["sql"])
     return close_lesson(agent, submission, verdict, answer="", code=submission["sql"], language="sql",

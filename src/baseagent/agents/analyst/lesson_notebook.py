@@ -32,6 +32,7 @@ REPO = "https://github.com/xqzr2000/Russells_BaseAgent"
 RAW = "https://raw.githubusercontent.com/xqzr2000/Russells_BaseAgent"
 HELPERS_FILE = "src/baseagent/datatools/rule_tables.py"
 HELPERS = ("add_monthly_metrics", "filter_rules", "in_range", "is_any", "match_pairs", "matches")
+SHOWN_WHOLE = {"display.max_columns": 50, "display.width": 160, "display.max_colwidth": 200}
 QUERY_ROWS = 20  # rows of a query's result shown under its cell
 VERDICTS = {"right": "Right", "wrong": "Wrong", "unchecked": "Can't be checked"}
 
@@ -118,6 +119,7 @@ if not DATABASE.exists():
 if not DATABASE.exists():
     raise FileNotFoundError(f"Put {{DATABASE}} beside this notebook (see above).")
 connection = sqlite3.connect(f"file:{{DATABASE}}?mode=ro", uri=True)  # read-only
+{options}
 
 
 @register_cell_magic
@@ -134,10 +136,12 @@ def query_outputs(result: QueryResult) -> list[Any]:
     import pandas as pd
 
     frame = pd.DataFrame(result.rows[:QUERY_ROWS], columns=result.columns)
+    with pd.option_context(*(item for pair in SHOWN_WHOLE.items() for item in pair)):  # as set in SPIDER_SETUP
+        html, plain = frame._repr_html_(), repr(frame)
     return [
         nbformat.v4.new_output("stream", name="stdout",
                                text=f"{result.count_text()} row{'' if result.total == 1 else 's'}\n"),
-        nbformat.v4.new_output("display_data", data={"text/html": frame._repr_html_(), "text/plain": repr(frame)}),
+        nbformat.v4.new_output("display_data", data={"text/html": html, "text/plain": plain}),
     ]
 
 
@@ -205,7 +209,9 @@ class _Builder:
 def _setup(record: dict[str, Any], runs: list[dict[str, Any]], database_file: str, revision: str) -> tuple[str, str]:
     """(how to run the notebook, the setup cell)."""
     if database_file:
-        return RUN_SPIDER.format(file=database_file), SPIDER_SETUP.format(file=database_file, rows=QUERY_ROWS)
+        return RUN_SPIDER.format(file=database_file), SPIDER_SETUP.format(
+            file=database_file, rows=QUERY_ROWS,
+            options="\n".join(f'pd.set_option("{name}", {value})' for name, value in SHOWN_WHOLE.items()))
     code = "\n".join(run["code"] for run in runs)
     source = DABSTEP_SETUP.format(revision=revision)
     used = [name for name in HELPERS if re.search(rf"\b{name}\b", code)]
@@ -266,7 +272,13 @@ def build(record: dict[str, Any], runs: list[dict[str, Any]], *, database_file: 
     verdict, submission = record["verdict"], record["submission"]
     is_sql = "sql" in submission
     level = f" ({record['level']})" if record.get("level") else ""
-    answer = f"a table with {submission['rows']} row{'' if submission['rows'] == 1 else 's'} (at the end)" if is_sql else f"`{submission['answer'] or '(empty)'}`"
+    if not is_sql:
+        answer = f"`{submission['answer'] or '(empty)'}`"
+    elif len(submission.get("only_row") or []) in range(1, 7):
+        values = (f"{v:.12g}" if isinstance(v, float) else str(v) for v in submission["only_row"])
+        answer = ", ".join(f"{name} `{value}`" for name, value in zip(submission["columns"], values))
+    else:
+        answer = f"a table with {submission['rows']} row{'' if submission['rows'] == 1 else 's'} (at the end)"
     nb.text(f"# {record['benchmark']} {record['task_id']}{level}, step by step",
             f"**{VERDICTS[verdict['status']]}.** His answer: {answer}. Checked by: {verdict['how']}.",
             INTRO.format(repo=REPO, showcase="03-spider" if is_sql else "02-dabstep"))
