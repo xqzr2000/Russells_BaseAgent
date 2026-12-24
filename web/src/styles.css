@@ -563,6 +563,12 @@ pre.code { margin: 0 0 0.45rem; padding: 0.6rem; background: var(--sidebar); bor
 .lesson-verdict.is-right h3 { color: var(--accent); }
 .lesson-verdict.is-unchecked h3 { color: var(--warning); }
 .lesson-answer { font: 0.9375rem/1.55 var(--mono); }
+.lesson-query summary { color: var(--muted); font-size: 0.875rem; cursor: pointer; }
+.lesson-query pre { margin-top: 0.5rem; }
+.lesson-status { margin: 0; color: var(--muted); font-size: 0.875rem; }
+/* A reply that ends for good is still busy for a moment: don't flash the message then. */
+.lesson-status.is-coming { animation: lesson-status-in 0.2s 0.5s both; }
+@keyframes lesson-status-in { from { opacity: 0; } }
 .lesson-failed { margin-bottom: 0.85rem; padding: 0.55rem 0.7rem; border-radius: var(--radius); background: var(--warning-surface); font-size: 0.875rem; }
 .lesson-failed summary { color: var(--warning); cursor: pointer; }
 .lesson-failed pre { margin-top: 0.5rem; }

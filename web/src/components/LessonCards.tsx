@@ -79,10 +79,24 @@ function Section({ label, children, className = "" }: { label: string; children:
   );
 }
 
+function Code({ text, language }: { text: string; language: string }) {
+  return (
+    <pre className="lesson-code">
+      <code>{highlight(text, language)}</code>
+    </pre>
+  );
+}
+
+/** What a step's call says before (or without) its card. */
+function called(run: ToolRun) {
+  const { title = "", why = "", code, sql } = parse<{ title: string; why: string; code: string; sql: string }>(run.args);
+  return { title, why, code: sql ?? code ?? "", language: sql === undefined ? "python" : "sql" };
+}
+
 function StepCard({ run, teaching }: { run: ToolRun; teaching: ReactNode }) {
   const done = cardOf(run);
   // While the code runs there is no card yet, but the call already says what the step is.
-  const step = done?.type === "step" ? done : { ...parse<{ title: string; why: string; code: string }>(run.args), language: "python" };
+  const step = done?.type === "step" ? done : called(run);
   return (
     <div className="lesson-card">
       <header className="lesson-head">
@@ -91,15 +105,13 @@ function StepCard({ run, teaching }: { run: ToolRun; teaching: ReactNode }) {
       </header>
       <p className="lesson-why">{step.why}</p>
       <Section label={step.language === "sql" ? "SQL" : "Code"}>
-        <pre className="lesson-code">
-          <code>{highlight(step.code ?? "", step.language)}</code>
-        </pre>
+        <Code text={step.code} language={step.language} />
       </Section>
       <Section label="Result">
         {done?.type === "step" ? (
           done.result.length ? done.result.map((block, i) => <Block key={i} block={block} />) : <p className="muted">Nothing was printed.</p>
         ) : (
-          <p className="muted" aria-live="polite">Running the code...</p>
+          <p className="muted" aria-live="polite">{step.language === "sql" ? "Running the query..." : "Running the code..."}</p>
         )}
       </Section>
       {done && teaching && <Section label="What it teaches" className="lesson-teaching">{teaching}</Section>}
@@ -109,11 +121,11 @@ function StepCard({ run, teaching }: { run: ToolRun; teaching: ReactNode }) {
 
 /** Code that really failed stays on screen: fixing it is part of the work. */
 function FailedStep({ run }: { run: ToolRun }) {
-  const { title, code } = parse<{ title: string; code: string }>(run.args);
+  const { title, code, language } = called(run);
   return (
     <details className="lesson-failed">
       <summary>{title ? `“${title}” failed` : "This step failed"}. He looks at the error and fixes it.</summary>
-      {code && <pre className="lesson-code"><code>{highlight(code, "python")}</code></pre>}
+      {code && <Code text={code} language={language} />}
       <pre className="lesson-output">{run.result}</pre>
     </details>
   );
@@ -127,7 +139,12 @@ function QuestionCard({ card }: { card: Extract<LessonCard, { type: "question" }
         <h3>{card.label}</h3>
       </header>
       <p className="lesson-question">{card.question}</p>
-      <p className="lesson-guidelines">{card.guidelines}</p>
+      {card.guidelines && <p className="lesson-guidelines">{card.guidelines}</p>}
+      {card.database && (
+        <p className="lesson-guidelines">
+          Database: {card.database}{card.knowledge && `. Comes with definitions: ${card.knowledge}`}
+        </p>
+      )}
     </div>
   );
 }
@@ -141,17 +158,51 @@ function VerdictCard({ card }: { card: Extract<LessonCard, { type: "verdict" }> 
         <span className="lesson-number">Submitted</span>
         <h3>{VERDICTS[card.status]}</h3>
       </header>
-      <p className="lesson-answer">{card.answer || "(empty: no items)"}</p>
-      <p className="lesson-guidelines">Checked by: {card.how}.</p>
+      {card.code ? (
+        <>
+          <p className="lesson-guidelines">Checked by: {card.how}.</p>
+          <Section label="The table he submitted">
+            {card.result?.map((block, i) => <Block key={i} block={block} />)}
+          </Section>
+          <details className="lesson-section lesson-query">
+            <summary>Show the final query</summary>
+            <Code text={card.code} language={card.language ?? "sql"} />
+          </details>
+        </>
+      ) : (
+        <>
+          <p className="lesson-answer">{card.answer || "(empty: no items)"}</p>
+          <p className="lesson-guidelines">Checked by: {card.how}.</p>
+        </>
+      )}
     </div>
   );
 }
 
 function activity(run: ToolRun): string {
-  const args = parse<{ path: string; name: string }>(run.args);
+  const args = parse<{ path: string; name: string; table: string; column: string }>(run.args);
   if (run.name === "read_file") return `Read ${args.path?.split("/").pop() ?? "a document"}`;
+  if (run.name === "describe_table") return `Looked at the table ${args.table}`;
+  if (run.name === "profile_column") return `Looked at the column ${args.table}.${args.column}`;
   if (run.name === "invoke_skill" || run.name === "read_skill_file") return `Used his notes on ${(args.name ?? "this kind of problem").replace(/-/g, " ")}`;
   return run.name.replace(/_/g, " ");
+}
+
+/**
+ * What the viewer can do now, under the last card: while the lesson runs by itself, the next step is
+ * on its way; stopped halfway, "go on" resumes it. Nothing before the first step or after the verdict.
+ */
+export function LessonStatus({ turns, busy }: { turns: Turn[]; busy: boolean }) {
+  const last = turns[turns.length - 1];
+  if (!last || last.agent !== LESSON_AGENT || !last.ended) return null;
+  const cards = turns.flatMap((turn) => turn.steps.flatMap((step) => step.tools.map(cardOf)));
+  const kinds = cards.filter((card) => card !== null).map((card) => card.type);
+  if (busy) {
+    if (kinds[kinds.length - 1] === "verdict") return null;
+    return <p className="lesson-status is-coming" role="status">The next step is coming. To ask something, press Stop.</p>;
+  }
+  if (kinds[kinds.length - 1] !== "step") return null;
+  return <p className="lesson-status" role="status">Ask anything about this step, or say “go on”.</p>;
 }
 
 /** The body of one lesson message: what he looked at, the card, and his words. */

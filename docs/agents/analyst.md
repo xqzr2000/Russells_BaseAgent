@@ -71,34 +71,48 @@ skills stay out).
 
 Scores say how often the analyst is right; a lesson shows how he works. Say *show me a data
 analyst task* to Jack: he draws a random question and hands the chat over. The analyst explains
-the question and his plan, then does one step per message. Each step is a card with what he does
-and why, the code and the real result, followed by what it tells us, the easy mistake at that
-point, and what comes next. Say *next* to go on, ask anything in between, and say *submit* to
-have the answer checked.
+the question and his plan, and asks for a yes. Then he works through it by himself: a card per step
+with what he does and why, the code and the real result, followed by what it tells us, the easy
+mistake at that point, and what comes next. At the end he submits, and the answer is checked.
+
+There are about six seconds to read between two cards. To ask something, press *Stop*, ask, then
+say *go on*. Say *one step at a time* to have him wait after every card, and *run the rest* to let
+him go again.
 
 Before the first lesson, run `make lesson-data` once (DABStep and our own scored runs, about 30 MB).
+Spider questions also need its databases ([how to get them](../../evals/spider/README.md)); without
+them, every question comes from DABStep, and Jack says so.
 
 Code: [`lesson.py`](../../src/baseagent/agents/analyst/lesson.py) (`AnalystLessonAgent`),
+[`lesson_prompt.py`](../../src/baseagent/agents/analyst/lesson_prompt.py),
+[`lesson_sql.py`](../../src/baseagent/agents/analyst/lesson_sql.py),
 [`benchmark_tasks.py`](../../src/baseagent/agents/analyst/benchmark_tasks.py),
 [`lesson_guard.py`](../../src/baseagent/agents/analyst/lesson_guard.py),
 [`cards.py`](../../src/baseagent/agents/analyst/cards.py), [`LessonCards.tsx`](../../web/src/components/LessonCards.tsx),
 [tests](../../tests/agents/test_analyst_lesson.py). It is a subclass, so the unattended
 benchmark runs keep exactly the prompt and tools they were measured with.
 
-- **The draw** is done by code, from all 454 different DABStep questions, including the ones he has never
-  got right. *Show me DABStep 1305* opens one by number, for looking into a mistake. Spider comes next.
-- **The check.** Ten questions have a published answer. For the others the key is our own results: the
-  leaderboard marked each answer of our seven runs right or wrong. That settles 362 of the other 444.
-  On the 82 we have never got right, a repeated wrong answer is known to be wrong, and anything
-  else shows as *can't be checked*. Other teams' results are never used.
-- **The cards.** A step's code, printed numbers, tables (`display(df)`) and charts, with what it teaches at
-  the bottom. A result too wide to read (more than 8 columns, or several very long lines) goes back to
-  him once, to pick what matters; so does code longer than 15 lines or wider than 90 characters, before it
-  runs. Code that really failed stays on screen; a reminder from the harness
-  ("one step per message") doesn't.
+- **The draw** is done by code: first the benchmark, half and half, then one of its questions: all 454
+  different DABStep questions and all 135 Spider ones, including those he has never got right. *Show me
+  DABStep 1305* or *Spider 29* opens one by number, for looking into a mistake.
+- **The check, DABStep.** Ten questions have a published answer. For the others the key is our own
+  results: the leaderboard marked each answer of our seven runs right or wrong. That settles 362 of the
+  other 444. On the 82 we have never got right, a repeated wrong answer is known to be wrong, and
+  anything else shows as *can't be checked*. Other teams' results are never used.
+- **The check, Spider.** Spider's own evaluator compares the full result of his final query with the
+  expected table, as in the benchmark runs.
+- **The cards.** Python: printed numbers, tables (`display(df)`) and charts. SQL: the query and the first 12
+  rows of its result. A result too wide to read (more than 8 columns, or several very long lines) goes
+  back to him once, to pick what matters; so does Python longer than 15 lines, SQL longer than 30, or a line
+  wider than 90 characters, before it runs. Code that really failed stays on screen; a reminder from the
+  harness ("one step per message") doesn't.
+- **Running by itself.** After a turn, the chat asks the agent for a `follow_up()`: the next message and a
+  pause. The lesson answers "next" until an answer is on screen, then "submit". It stops at the verdict, an
+  error, a question, two turns without a step, or 20 turns.
 - **He doesn't know the answer.** The check returns only the verdict. His Python session can't open
   the repo's answer files, use the network or start programs. This stops him looking something
-  up; it isn't a full sandbox.
+  up; it isn't a full sandbox. For a Spider question he has no Python and no files, only that question's
+  database, read-only.
 - **One submission per question.** Every lesson is saved in `runs/lessons/` as one file with the
   question, the steps, the answer, the verdict and the log. A wrong answer is traced from that file.
 

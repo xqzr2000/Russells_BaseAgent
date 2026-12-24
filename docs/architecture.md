@@ -45,6 +45,9 @@ web/ (React chat room) ──HTTP + SSE──> server/ (FastAPI)
 - **One event log per chat.** Every agent in a chat writes into the same stream with
   continuous turn numbers; the UI shows who is speaking and any agent's `ui_state()`
   (such as the chess board).
+- **Going on alone.** After each turn the chat asks the agent for a `follow_up()`: a next message to
+  itself and a pause, or nothing (the default). The data analyst's lessons use it to run from one
+  "yes" to the verdict. It all counts as one reply, so *Stop* ends it at any point.
 
 ## Skills
 

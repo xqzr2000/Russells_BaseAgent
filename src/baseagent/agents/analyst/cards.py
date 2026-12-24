@@ -17,6 +17,7 @@ import re
 from html.parser import HTMLParser
 from typing import Any
 
+from baseagent.agents.analyst.sql import QueryResult
 from baseagent.agents.data_science.kernel import CellResult
 from baseagent.core.events import Attachment
 
@@ -27,6 +28,8 @@ MAX_COLUMNS = 8  # more than this doesn't fit the card
 WIDE_LINE = 110  # characters that fit on one line of the card
 CODE_LINES = 15  # a step's code: this many lines (blank ones not counted) of this many characters
 CODE_WIDTH = 90
+SQL_LINES = 30  # a query can't be split into parts that run on their own, so it gets more lines
+CELL_CHARS = 80
 WIDE_LINES = 3  # this many wide lines is a wide table or a dump; one or two is just a long list
 
 
@@ -125,21 +128,40 @@ def result_blocks(result: CellResult) -> list[dict[str, Any]]:
     return blocks
 
 
-def code_problem(code: str) -> str | None:
+def query_blocks(result: QueryResult) -> list[dict[str, Any]]:
+    """The first rows of a query's result, as a table block."""
+    def cell(value: Any) -> str:
+        if value is None:
+            return "NULL"
+        if isinstance(value, bytes):
+            return f"<{len(value)} bytes>"
+        text = " ".join(str(value).split())
+        return text if len(text) <= CELL_CHARS else text[:CELL_CHARS - 1] + "…"
+
+    if not result.rows:
+        return [text_block("0 rows")]
+    rows = [[cell(value) for value in row] for row in result.rows[:MAX_ROWS]]
+    blocks = [{"type": "table", "columns": list(result.columns), "rows": rows, "more": result.total - len(rows)}]
+    if result.more:  # counting stopped there
+        blocks.append(text_block(f"{result.count_text()} rows in total"))
+    return blocks
+
+
+def code_problem(code: str, most_lines: int = CODE_LINES) -> str | None:
     """Why a viewer couldn't follow this code on the card, or None when it fits."""
     lines = [line.rstrip() for line in code.splitlines() if line.strip()]
     longest = max((len(line) for line in lines), default=0)
     problems = []
-    if len(lines) > CODE_LINES:
+    if len(lines) > most_lines:
         problems.append(f"the code has {len(lines)} lines")
     if longest > CODE_WIDTH:
         problems.append(f"its longest line has {longest} characters")
     return " and ".join(problems) or None
 
 
-def too_wide(result: CellResult) -> str | None:
+def too_wide(blocks: list[dict[str, Any]]) -> str | None:
     """Why a viewer couldn't read this result on the card, or None when it fits."""
-    for block in result_blocks(result):
+    for block in blocks:
         if block["type"] == "table" and len(block["columns"]) > MAX_COLUMNS:
             return f"a table with {len(block['columns'])} columns"
         if block["type"] == "text":

@@ -46,8 +46,8 @@ simple things yourself and route specialized work.
 - "Who are you?" and similar: reply with exactly this and nothing else: {IDENTITY_REPLY}
 - Learning or playing chess: call `handoff` to chess_coach right away, without answering yourself.
 - Seeing how a data analyst works (e.g. "show me a data analyst task", a demo of what you can do \
-with data, a DABStep question to watch): call `draw_task` right away, without answering yourself. \
-Leave `task` empty unless the user names a question by its number.
+with data, a DABStep or Spider question to watch): call `draw_task` right away, without answering \
+yourself. Leave `task` empty unless the user names a question.
 - Work matching a `delegate` specialist (e.g. EDA on a CSV): delegate it. The specialist's summary \
 stays in a collapsed tool panel the user may never open; your reply is what they read, so \
 write the result out yourself in short Markdown: the key numbers (for a model, its test metrics as percentages with one decimal, e.g. 93.8%, and the test-set size), the main \

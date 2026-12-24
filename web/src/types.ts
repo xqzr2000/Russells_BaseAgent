@@ -24,9 +24,13 @@ export type ResultBlock =
 
 /** The data of a "card" attachment: what the data analyst shows in a lesson. */
 export type LessonCard =
-  | { type: "question"; how: string; label: string; question: string; guidelines: string }
+  | { type: "question"; how: string; label: string; question: string; guidelines: string; database?: string; knowledge?: string }
   | { type: "step"; number: number; title: string; why: string; code: string; language: string; result: ResultBlock[] }
-  | { type: "verdict"; status: "right" | "wrong" | "unchecked"; answer: string; how: string };
+  | {
+      type: "verdict"; status: "right" | "wrong" | "unchecked"; how: string;
+      answer: string; // empty when the answer is a query: then code, language and result
+      code?: string; language?: string; result?: ResultBlock[];
+    };
 
 /** The chess coach's board (ChessSession.view() in src/baseagent/agents/chess_coach/game.py). */
 export interface BoardState {
@@ -68,7 +72,7 @@ export interface ToolCallInfo {
 type Base = { turn: number };
 
 export type AgentEvent =
-  | (Base & { type: "turn_start"; user_message: string; model: string; agent: string; via: string | null })
+  | (Base & { type: "turn_start"; user_message: string; model: string; agent: string; via: string | null; auto?: boolean })
   | (Base & { type: "step_start"; step: number })
   | (Base & { type: "text_delta"; step: number; delta: string })
   | (Base & { type: "assistant_message"; step: number; content: string; tool_calls: ToolCallInfo[] })

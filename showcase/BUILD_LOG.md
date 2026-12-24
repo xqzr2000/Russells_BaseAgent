@@ -17,6 +17,13 @@ Newest first. Task entries link their folder; PR numbers link the code.
   made-up payment, he repriced past payments instead of averaging over the price list. The same slip was in
   two of our benchmark runs. A skill now starts with "records, or the rule table itself?", and the first
   message of a lesson has to say what is being averaged.
+- The third (DABStep 2697) was wrong on a kind of question none of our runs has got right. His numbers were
+  correct and his reading can be defended, so it was left alone: we don't tune to a published answer.
+  But he recommended "ACI C" without saying that it means a card stored on a phone. Every code now has to
+  be explained, and the answer said in plain words.
+- One yes is now enough: the steps and the submission follow by themselves, with a pause to read each card.
+  Stop, a question and "go on" work at any point. Spider questions are in the draw too, with the SQL and
+  its real result on the cards, checked by Spider's own evaluator.
 - → [data analyst](../docs/agents/analyst.md#lessons-a-question-solved-on-screen)
 
 ## 2026-12-14 – 12-23 · Task 03: Spider 2.0-Lite, with a held-out set

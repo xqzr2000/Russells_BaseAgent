@@ -29,6 +29,7 @@ from baseagent.core.workspace import Workspace
 
 ATTACHED = re.compile(r"\n\nAttached files?: [^\n]+$")  # added by app.with_attachments
 MAX_HANDOFFS_PER_MESSAGE = 2  # coordinator -> specialist -> back is the longest useful chain
+MAX_FOLLOW_UPS = 40  # turns an agent may add by itself after one message; it has its own, lower limit
 
 # Skills can come from the private submodule. The model and the log get their text; the browser
 # never does.
@@ -94,7 +95,8 @@ class Session:
     # ---------------------------------------------------------------- running
 
     async def run_message(self, content: str, emit: Emit) -> None:
-        """Answer one user message, following handoffs between agents within the same reply."""
+        """Answer one user message, following handoffs between agents within the same reply, and
+        the turns an agent adds by itself (``follow_up``). Stop cancels all of it."""
 
         async def record(event: BaseModel) -> None:
             event = for_the_browser(event)
@@ -103,16 +105,30 @@ class Session:
             await emit(event)
 
         agent, message, via = self.current, content, None
-        for hop in range(MAX_HANDOFFS_PER_MESSAGE + 1):
+        hops = follow_ups = 0
+        auto = False
+        while True:
             agent.emit_callback = record
             agent.turn = self.turns  # run() adds one, so numbers stay unique across agents
+            agent.auto_turn = auto
             try:
                 await agent.run(message, via=via)
             finally:
+                agent.auto_turn = False
                 self.turns = agent.turn
                 request = agent.state.pop("handoff", None)
-            if not request or hop == MAX_HANDOFFS_PER_MESSAGE:
+            if not request:
+                more = agent.follow_up()
+                if more is None or follow_ups == MAX_FOLLOW_UPS:
+                    break
+                follow_ups += 1
+                await asyncio.sleep(more.pause)
+                message, via, auto = more.message, None, True
+                continue
+            if hops == MAX_HANDOFFS_PER_MESSAGE:
                 break
+            hops += 1
+            auto = False
             target = request.get("to")
             next_agent = self.agent if target in (None, self.agent.name) else self.specialist(target)
             self.active = None if next_agent is self.agent else target
