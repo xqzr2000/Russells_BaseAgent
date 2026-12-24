@@ -11,7 +11,12 @@ Newest first. Task entries link their folder; PR numbers link the code.
   ([#71](https://github.com/xqzr2000/Russells_BaseAgent/pull/71)).
 - The first live lesson (DABStep 1681, right in 7 steps, about 2 cents) showed what a viewer can't follow: a
   21-column table, long code, unexplained terms, a doubt checked on one case of 21, and a "second check"
-  that reused the first one's code. The next version has step cards and teaching rules for each of these.
+  that reused the first one's code. The next version has step cards and teaching rules for each of these
+  ([#72](https://github.com/xqzr2000/Russells_BaseAgent/pull/72)).
+- The second live lesson (DABStep 1290) was wrong: asked what a card scheme *would* charge on average for a
+  made-up payment, he repriced past payments instead of averaging over the price list. The same slip was in
+  two of our benchmark runs. A skill now starts with "records, or the rule table itself?", and the first
+  message of a lesson has to say what is being averaged.
 - → [data analyst](../docs/agents/analyst.md#lessons-a-question-solved-on-screen)
 
 ## 2026-12-14 – 12-23 · Task 03: Spider 2.0-Lite, with a held-out set

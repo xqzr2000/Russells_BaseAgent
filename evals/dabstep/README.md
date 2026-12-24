@@ -55,7 +55,7 @@ a sample of them with the new harness and compare:
 
 ```bash
 make dabstep-regress SCORES=runs/dabstep/scores/data/task_scores/v1__xqzr2000-Jack-v1__10-12-2026.jsonl
-# 40 questions by default (N=...), about 10 minutes and $0.15
+# 40 questions by default (N=...), about 10 minutes and $0.15; TASKS=1274,1275 picks them yourself
 ```
 
 It prints every changed answer and the share kept. A changed answer is a regression (or,

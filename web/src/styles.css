@@ -547,7 +547,8 @@ pre.code { margin: 0 0 0.45rem; padding: 0.6rem; background: var(--sidebar); bor
 .lesson-section > .lesson-label + * { margin-top: 0; }
 .lesson-table { border: 1px solid var(--line); border-radius: var(--radius); overflow-x: auto; }
 .lesson-table table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-.lesson-table th, .lesson-table td { padding: 0.4rem 0.7rem; text-align: left; white-space: nowrap; }
+.lesson-table th, .lesson-table td { padding: 0.4rem 0.7rem; text-align: left; vertical-align: top; overflow-wrap: normal; }
+.lesson-table th, .lesson-table .is-number { white-space: nowrap; }
 .lesson-table th { background: var(--raised); color: var(--muted); font-weight: 600; }
 .lesson-table td { border-top: 1px solid var(--line); }
 .lesson-table .is-number { text-align: right; font-variant-numeric: tabular-nums; }
