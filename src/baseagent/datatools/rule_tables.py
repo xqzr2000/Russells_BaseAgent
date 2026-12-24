@@ -256,7 +256,9 @@ def match_pairs(records: Any, rules: Any, fields: Iterable[str] | Mapping[str, s
     one silently replacing the other. Give the record's side its own name first, e.g.
     ``tx.assign(tx_aci=tx["aci"])`` with ``record_cols=["tx_aci"]``.
 
-    records: a DataFrame with one column per record key in ``fields``.
+    records: a DataFrame with one column per record key in ``fields``. Every row needs its own
+        index label, because ``record`` is how the pairs are told apart: repeated labels (copies of
+        the same rows joined with ``pd.concat``) raise ValueError. Use ``ignore_index=True``.
     rules: a list of rule dicts or a DataFrame.
     fields: {rule field: record column}, or a list when the names are the same.
 
@@ -277,6 +279,14 @@ def match_pairs(records: Any, rules: Any, fields: Iterable[str] | Mapping[str, s
     missing =[k for k in [*keys, *record_cols] if k not in records.columns]
     if missing:
         raise KeyError(f"records have no column(s) {missing}; add them (e.g. monthly values) first")
+
+    if not records.index.is_unique:
+        # Live lesson, Dec 23 (seven copies of 94 payments, one per ACI): with record_cols this
+        # crashed inside pandas; without, seven different records came out as one.
+        repeated = int(records.index.duplicated().sum())
+        raise ValueError(f"records has {repeated} repeated row labels, so different records would look like one in "
+                         "the result. Give every row its own label first: pd.concat(..., ignore_index=True) or "
+                         "records.reset_index(drop=True). Keep the original label in a column if you need it.")
 
     for key in dict.fromkeys(keys):
         if records[key].dtype == object:  # only an object column can hold lists

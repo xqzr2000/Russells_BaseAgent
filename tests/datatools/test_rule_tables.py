@@ -276,3 +276,18 @@ def test_filter_rules_and_matches_refuse_a_list_value(value):
     with pytest.raises(ValueError, match="must be one value, not a list"):
         matches({"kind": value}, LISTED[0], ["kind"])
     assert [r["ID"] for r in filter_rules(LISTED, kind="H")] == [1, 2]
+
+
+@pytest.mark.parametrize("record_cols", [[], ["amount"]])
+def test_match_pairs_refuses_repeated_row_labels(record_cols):
+    """Copies of the same rows, one per scenario: with one label for all copies, a sum per record
+    would add the scenarios together."""
+    records = pd.DataFrame({"kind": ["S", "R"], "amount": [100.0, 200.0]})
+    copies = [records.assign(scenario=name) for name in "ABC"]
+    rules = [{"ID": 1, "kind": ["S"]}, {"ID": 2, "kind": []}]
+    with pytest.raises(ValueError, match="4 repeated row labels.*ignore_index=True"):
+        match_pairs(pd.concat(copies), rules, ["kind"], rule_id="ID", record_cols=record_cols)
+    pairs = match_pairs(pd.concat(copies, ignore_index=True), rules, ["kind"], rule_id="ID",
+                        record_cols=["scenario", *record_cols])
+    assert pairs.groupby("record").size().tolist() == [2, 1] * 3
+    assert pairs.groupby("scenario").size().to_dict() == {"A": 3, "B": 3, "C": 3}
