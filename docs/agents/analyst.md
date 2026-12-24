@@ -123,7 +123,7 @@ conditional rules (fees, prices, eligibility) where an empty field means "any va
 They exist because the agent, writing a new matcher for every question, got a wildcard wrong
 now and then. Each wrong use seen in the logs is now an error with a message the agent can
 act on, never a silent wrong match: a fraction against a percent condition, two output
-columns with one name, a list where a record has one value.
+columns with one name, a list where a record has one value, repeated row labels.
 
 ## The checks in `submit_answer`
 
