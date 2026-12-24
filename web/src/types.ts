@@ -9,12 +9,24 @@ export interface Usage {
 }
 
 export interface Attachment {
-  kind: "image" | "table" | "file" | "text";
+  kind: "image" | "table" | "file" | "text" | "card"; // card: JSON, see LessonCard
   mime: string;
   title: string | null;
   data: string;
   url: string | null;
 }
+
+/** One part of a step's result (result_blocks in src/baseagent/agents/analyst/cards.py). */
+export type ResultBlock =
+  | { type: "text"; text: string; more: number }
+  | { type: "table"; columns: string[]; rows: string[][]; more: number }
+  | { type: "image"; data: string }; // base64 PNG
+
+/** The data of a "card" attachment: what the data analyst shows in a lesson. */
+export type LessonCard =
+  | { type: "question"; how: string; label: string; question: string; guidelines: string }
+  | { type: "step"; number: number; title: string; why: string; code: string; language: string; result: ResultBlock[] }
+  | { type: "verdict"; status: "right" | "wrong" | "unchecked"; answer: string; how: string };
 
 /** The chess coach's board (ChessSession.view() in src/baseagent/agents/chess_coach/game.py). */
 export interface BoardState {
@@ -69,6 +81,7 @@ export type AgentEvent =
       name: string;
       content: string;
       is_error: boolean;
+      quiet: boolean; // a note between the harness and the model
       duration_ms: number;
       attachments: Attachment[];
     })

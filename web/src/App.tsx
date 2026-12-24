@@ -93,6 +93,7 @@ export default function App() {
   const sidebarToggle = useRef<HTMLButtonElement>(null);
   const sidebarClose = useRef<HTMLButtonElement>(null);
   const stickToBottom = useRef(true);
+  const lastScrollTop = useRef(0);
 
   const agent = agents.find((a) => a.name === agentName) ?? agents[0];
   const chatDefaults = useMemo(() => {
@@ -195,6 +196,18 @@ export default function App() {
     if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
   }, [events, board, busy]);
 
+  // A big card or a chart can still grow after it is drawn: keep the newest text in view.
+  useEffect(() => {
+    const el = scroller.current;
+    const content = el?.firstElementChild;
+    if (!el || !content) return;
+    const observer = new ResizeObserver(() => {
+      if (stickToBottom.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [events.length > 0 || board !== null || busy]); // the conversation appears with the first of these
+
   useEffect(() => {
     if (!chessNotice) return;
     const timer = window.setTimeout(() => setChessNotice(null), 4000);
@@ -203,7 +216,11 @@ export default function App() {
 
   const onScroll = () => {
     const el = scroller.current;
-    if (el) stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    if (!el) return;
+    // Only scrolling up lets go of the newest text; content that grows below doesn't.
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 120) stickToBottom.current = true;
+    else if (el.scrollTop < lastScrollTop.current) stickToBottom.current = false;
+    lastScrollTop.current = el.scrollTop;
   };
 
   const showSession = (detail: SessionDetail | null) => {

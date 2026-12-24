@@ -4,6 +4,7 @@ import { turnFiles, type Step, type ToolRun, type Turn } from "../turns";
 import { Icon } from "./Icon";
 import { FileIcon } from "./FileIcon";
 import { JACK_AGENT, JackResponseLabel } from "./JackAvatar";
+import { LESSON_AGENT, LessonBody } from "./LessonCards";
 import { Markdown } from "./Markdown";
 
 /** Download cards for the files a turn produced (e.g. the EDA notebook). */
@@ -155,6 +156,7 @@ export function TurnView({ turn, live, agentTitle }: { turn: Turn; live: boolean
       : ""
     : answerStep?.text ?? "";
   const isJack = turn.agent === JACK_AGENT;
+  const isLesson = turn.agent === LESSON_AGENT; // cards instead of the trace
   const jackWaiting = isJack && live && !turn.ended && !turn.steps.some((step) => step.text.trim());
   const showThinkingNode = !jackWaiting && live && !turn.ended && (!lastStep || (lastStep.done && lastStep.hasToolCalls));
   const steps = turn.usage ? turn.steps.length : undefined;
@@ -198,7 +200,8 @@ export function TurnView({ turn, live, agentTitle }: { turn: Turn; live: boolean
             <span>{agentTitle ?? turn.agent}</span>
           </div>
         )}
-        {(traced.length > 0 || showThinkingNode) && (
+        {isLesson && <LessonBody turn={turn} live={live} answer={answer} />}
+        {!isLesson && (traced.length > 0 || showThinkingNode) && (
           <ol className="trace">
             {traced.map((step) => (
               <TraceStep key={step.index} step={step} live={live && !turn.ended} />
@@ -224,7 +227,7 @@ export function TurnView({ turn, live, agentTitle }: { turn: Turn; live: boolean
             )}
           </div>
         ))}
-        {answer && (
+        {!isLesson && answer && (
           <div className={`answer ${!turn.ended ? "is-streaming" : ""}`}>
             <Markdown text={answer} />
           </div>
@@ -242,9 +245,12 @@ export function TurnView({ turn, live, agentTitle }: { turn: Turn; live: boolean
               "Answered without calling the model"
             ) : (
               <>
-                {steps} {steps === 1 ? "step" : "steps"}
-                {turn.usage.total_tokens > 0 && `, ${turn.usage.total_tokens.toLocaleString()} tokens`}
-                {usageDetail(turn.usage) && ` (${usageDetail(turn.usage)})`}, {turn.model}
+                {/* A lesson has its own numbered steps; the model's would only confuse. */}
+                {!isLesson && `${steps} ${steps === 1 ? "step" : "steps"}, `}
+                {turn.usage.total_tokens > 0 && `${turn.usage.total_tokens.toLocaleString()} tokens`}
+                {usageDetail(turn.usage) && ` (${usageDetail(turn.usage)})`}
+                {turn.usage.total_tokens > 0 && ", "}
+                {turn.model}
               </>
             )}
           </div>

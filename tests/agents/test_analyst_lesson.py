@@ -14,8 +14,9 @@ from fastapi.testclient import TestClient
 from baseagent import ScriptedLLM
 from baseagent.agents.analyst import agent as analyst_module
 from baseagent.agents.analyst import benchmark_tasks
+from baseagent.agents.analyst.cards import table_block
 from baseagent.agents.analyst.agent import AnalystAgent
-from baseagent.agents.analyst.lesson import AnalystLessonAgent, fenced
+from baseagent.agents.analyst.lesson import AnalystLessonAgent
 from baseagent.core.workspace import Workspace
 from baseagent.server.app import create_app
 
@@ -137,6 +138,11 @@ def tool_ends(agent, turn=None):
     return [e for e in agent.transcript if e["type"] == "tool_end" and turn in (None, e["turn"])]
 
 
+def card_of(event):
+    assert [a["kind"] for a in event["attachments"]] == ["card"]
+    return json.loads(event["attachments"][0]["data"])
+
+
 async def test_a_whole_lesson(lesson, tmp_path):
     agent = lesson([
         call("draw_task", {"task": "5"}), say("We need the country with the most payments. Shall I start?"),
@@ -153,12 +159,14 @@ async def test_a_whole_lesson(lesson, tmp_path):
     finally:
         await agent.close()
     assert done.final_text == "It was right."
-    question, shown, verdict = [e["attachments"][0]["data"] for e in tool_ends(agent)]
-    assert question.startswith("**The one you asked for: DABStep 5 (easy)**") and "> Guidelines:" in question
-    assert shown.startswith("**Step 1 · Count the payments**") and "```python\ndf = pd.read_csv" in shown
-    assert "NL    2" in shown.split("**Result**")[1]
+    question, shown, verdict = [card_of(e) for e in tool_ends(agent)]
+    assert question["type"] == "question" and question["label"] == "DABStep 5 (easy)"
+    assert question["how"] == "The one you asked for" and question["guidelines"] == COUNTRY
+    assert (shown["type"], shown["number"], shown["title"]) == ("step", 1, "Count the payments")
+    assert shown["code"] == COUNT and shown["language"] == "python"
+    assert shown["result"][0]["type"] == "text" and "NL    2" in shown["result"][0]["text"]
     # The evidence from an earlier message still counts, so NL isn't refused as unseen.
-    assert verdict.startswith("**Submitted: Right**") and "`NL`" in verdict
+    assert (verdict["type"], verdict["status"], verdict["answer"]) == ("verdict", "right", "NL")
     assert agent.state["submission"]["refusals"] == 0
 
     saved = list((tmp_path / "runs" / "lessons").glob("*-dabstep-5.json"))
@@ -181,6 +189,7 @@ async def test_one_step_per_message_and_none_while_presenting(lesson):
         await agent.run("next")
     finally:
         await agent.close()
+    assert all(e["quiet"] for e in tool_ends(agent) if e["is_error"])  # nothing happened: not shown
     errors = [e["content"] for e in tool_ends(agent) if e["is_error"]]
     assert len(errors) == 2 and "only explains the question" in errors[0] and "One step per message" in errors[1]
     assert [s["title"] for s in agent.lesson["steps"]] == ["Count the payments", "Second"]
@@ -196,7 +205,8 @@ async def test_a_failed_step_can_be_fixed_in_the_same_message(lesson):
         await agent.close()
     failed, fixed = tool_ends(agent, turn=2)
     assert failed["is_error"] and "NameError" in failed["content"] and not failed["attachments"]
-    assert not fixed["is_error"] and fixed["attachments"][0]["title"] == "Step 1"
+    assert not failed["quiet"]  # code that really failed stays on screen
+    assert not fixed["is_error"] and card_of(fixed)["number"] == 1
 
 
 async def test_submitting_needs_the_users_word_and_happens_once(lesson):
@@ -286,8 +296,90 @@ def test_the_lesson_prompt_keeps_the_question_and_the_helpers(lesson):
     assert "run_python" not in prompt and "{" not in prompt.replace("{rule_field: record_column}", "")
 
 
-def test_fences_survive_backticks():
-    assert fenced("a\n```\nb").startswith("````\n")
+async def test_the_prompt_stays_the_same_for_the_whole_question(lesson):
+    """It counted the steps at first, so the model paid full price for the whole lesson after each."""
+    agent = lesson([call("draw_task", {"task": "5"}), say("Q."), step(), say("S."), submit(), say("Done.")])
+    try:
+        for message in ("DABStep 5", "next", "submit"):
+            await agent.run(message)
+    finally:
+        await agent.close()
+    prompts = [r["messages"][0]["content"] for r in agent.llm.requests]
+    assert len(set(prompts[1:])) == 1 and "Which issuing country" in prompts[1]
+
+
+# ---------------------------------------------------------------- what a viewer can read
+
+async def test_tables_charts_and_plain_numbers_become_blocks(lesson):
+    code = (f"{COUNT}\nprint([np.float64(1.5)])\n"
+            "display(df[df.issuing_country == 'NL'][['issuing_country', 'eur_amount']])\n"
+            "display(df.groupby('issuing_country').eur_amount.sum().to_frame())\n"
+            "import matplotlib.pyplot as plt\ndf.eur_amount.plot.bar(); plt.show()")
+    agent = lesson([call("draw_task"), say("Q."), step(code), say("S.")])
+    try:
+        await agent.run("Show me a task")
+        await agent.run("next")
+    finally:
+        await agent.close()
+    done = tool_ends(agent, turn=2)[0]
+    text, plain, named, chart = card_of(done)["result"]
+    assert "[1.5]" in text["text"] and "np.float64" not in text["text"]
+    # Row numbers say nothing, so they're left out; a named index is a column like any other.
+    assert plain == {"type": "table", "columns": ["issuing_country", "eur_amount"],
+                     "rows": [["NL", "10.0"], ["NL", "20.5"]], "more": 0}
+    assert named["columns"] == ["issuing_country", "eur_amount"] and named["rows"][0] == ["BE", "7.25"]
+    assert chart["type"] == "image" and chart["data"].startswith("iVBOR")
+    assert "shown on the card" in done["content"] and "iVBOR" not in done["content"]
+
+
+async def test_a_result_too_wide_to_read_is_sent_back_once(lesson):
+    wide = "display(pd.DataFrame([range(21)], columns=[f'c{i}' for i in range(21)]))"
+    agent = lesson([call("draw_task"), say("Q."), step(wide), step(), say("S."), step(wide), step(wide), say("S.")])
+    try:
+        for message in ("Show me a task", "next", "next"):
+            await agent.run(message)
+    finally:
+        await agent.close()
+    refused, shown = tool_ends(agent, turn=2)
+    assert refused["is_error"] and refused["quiet"] and "a table with 21 columns" in refused["content"]
+    assert "c20" in refused["content"]  # he can see the columns to choose from
+    assert card_of(shown)["number"] == 1
+    again, accepted = tool_ends(agent, turn=3)
+    assert again["is_error"] and card_of(accepted)["number"] == 2  # never blocks the lesson
+
+
+async def test_one_long_list_is_fine(lesson):
+    agent = lesson([call("draw_task"), say("Q."), step("print(', '.join(map(str, range(400))))"), say("S.")])
+    try:
+        await agent.run("Show me a task")
+        await agent.run("next")
+    finally:
+        await agent.close()
+    assert not tool_ends(agent, turn=2)[0]["is_error"]
+
+
+def test_table_cells_stay_text_and_merged_cells_are_left_to_the_text_view():
+    html = ("<table><thead><tr><th></th><th>a</th></tr></thead><tbody>"
+            "<tr><th>0</th><td>&lt;img src=x onerror=alert(1)&gt;</td></tr></tbody></table>")
+    assert table_block(html) == {"type": "table", "columns": ["a"], "rows": [["<img src=x onerror=alert(1)>"]], "more": 0}
+    assert table_block(html.replace("<th>a</th>", '<th colspan="1">a</th>')) is None
+
+
+def test_skill_text_never_reaches_the_browser(repo, tmp_path, monkeypatch):
+    folder = tmp_path / "skills" / "secret-method"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text("---\nname: secret-method\ndescription: A method.\n---\nPRIVATE STEPS\n")
+    monkeypatch.setattr(AnalystLessonAgent, "optional_skills_dirs", (tmp_path / "skills",))
+    llm = ScriptedLLM([call("invoke_skill", {"name": "secret-method"}), say("I read it.")])
+    app = create_app(llm=llm, log_dir=tmp_path / "runs", workspace_dir=repo / "workspace")
+    with TestClient(app) as client:
+        sid = client.post("/api/sessions", json={"agent": "analyst_lesson"}).json()["id"]
+        streamed = client.post(f"/api/sessions/{sid}/messages", json={"content": "hi"}).text
+        reopened = client.get(f"/api/sessions/{sid}").text
+    assert "PRIVATE STEPS" in json.dumps(llm.requests[1]["messages"])  # the model has it
+    assert "PRIVATE STEPS" in (tmp_path / "runs" / f"{sid}.json").read_text()  # and so does the log
+    for sent in (streamed, reopened):
+        assert "PRIVATE STEPS" not in sent and "text is private" in sent
 
 
 # ---------------------------------------------------------------- from Jack, over the server
@@ -321,7 +413,7 @@ def test_jack_draws_a_question_and_hands_over(repo, tmp_path):
         second = send("next")
         assert {e["agent"] for e in second if e["type"] == "turn_start"} == {"analyst_lesson"}
         card = next(e for e in second if e["type"] == "tool_end")
-        assert not card["is_error"] and card["attachments"][0]["title"] == "Step 1"
+        assert not card["is_error"] and card_of(card)["number"] == 1
 
         third = send("another one")
         assert third[-1]["final_text"] == "A new one."

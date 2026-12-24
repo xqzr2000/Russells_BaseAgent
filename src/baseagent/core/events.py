@@ -18,9 +18,10 @@ class Attachment(BaseModel):
 
     ``kind="file"`` with a ``url`` is a download (the data science agent's
     notebook); the chat room lists a turn's files under its answer.
+    ``kind="card"`` holds JSON that the UI draws (a lesson's step, question or verdict).
     """
 
-    kind: Literal["image", "table", "file", "text"]
+    kind: Literal["image", "table", "file", "text", "card"]
     mime: str = "text/plain"
     title: str | None = None
     data: str = ""  # base64 for images, text for tables/text
@@ -91,6 +92,7 @@ class ToolEnd(_Event):
     name: str
     content: str  # exactly what the model will see
     is_error: bool = False
+    quiet: bool = False  # a note between the harness and the model; the UI may leave it out
     duration_ms: int = 0
     attachments: list[Attachment] = Field(default_factory=list)
 

@@ -30,7 +30,19 @@ from baseagent.core.workspace import Workspace
 ATTACHED = re.compile(r"\n\nAttached files?: [^\n]+$")  # added by app.with_attachments
 MAX_HANDOFFS_PER_MESSAGE = 2  # coordinator -> specialist -> back is the longest useful chain
 
+# Skills can come from the private submodule. The model and the log get their text; the browser
+# never does.
+SKILL_TOOLS = {"invoke_skill", "read_skill_file"}
+SKILL_NOTE = "(The model read this skill. Its text is private, so it isn't shown here.)"
+
 Emit = Callable[[BaseModel], Awaitable[None]]
+
+
+def for_the_browser(event: BaseModel) -> BaseModel:
+    """The event without what the chat room mustn't show."""
+    if isinstance(event, ev.ToolEnd) and event.name in SKILL_TOOLS and not event.is_error:
+        return event.model_copy(update={"content": SKILL_NOTE})
+    return event
 
 
 @dataclass
@@ -85,6 +97,7 @@ class Session:
         """Answer one user message, following handoffs between agents within the same reply."""
 
         async def record(event: BaseModel) -> None:
+            event = for_the_browser(event)
             if getattr(event, "type", None) != "text_delta":
                 self.events.append(ev.event_to_dict(event))
             await emit(event)

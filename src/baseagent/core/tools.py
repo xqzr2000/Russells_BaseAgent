@@ -64,10 +64,17 @@ class ToolResult:
     # End the turn right after this call, with ``content`` as the final answer (no further
     # model call). Used by ``handoff``: the next agent answers instead.
     end_turn: bool = False
+    # A note between the harness and the model (e.g. "one step per message"), not something that
+    # happened: the UI may leave the call out. It stays in the log.
+    quiet: bool = False
 
 
 class ToolError(Exception):
-    """Raise inside a tool to report a recoverable problem to the model."""
+    """Raise inside a tool to report a recoverable problem to the model (``quiet``: see ToolResult)."""
+
+    def __init__(self, message: str, *, quiet: bool = False):
+        super().__init__(message)
+        self.quiet = quiet
 
 
 Handler = Callable[..., Any | Awaitable[Any]]
