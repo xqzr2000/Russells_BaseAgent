@@ -413,7 +413,7 @@ class BaseAgent:
                     result = ToolResult(
                         f"`{name}` was not run: only one `{name}`-type call runs per response "
                         "because it changes shared state. Check the latest result and call again.",
-                        is_error=True)
+                        is_error=True, quiet=True)
                 else:
                     exclusive_used = True
                     result = await self.run_tool(tool, arguments, call["id"], turn, step)
@@ -427,7 +427,7 @@ class BaseAgent:
                 self._end_turn = result.content
             await self.emit(ev.ToolEnd(
                 turn=turn, step=step, call_id=call["id"], name=name, content=content,
-                is_error=result.is_error, attachments=result.attachments,
+                is_error=result.is_error, quiet=result.quiet, attachments=result.attachments,
                 duration_ms=int((time.monotonic() - started) * 1000),
             ))
             observations.append({"role": "tool", "tool_call_id": call["id"], "content": content})
@@ -441,7 +441,7 @@ class BaseAgent:
             ctx = ToolContext(self, call_id, turn, step)
             return await asyncio.wait_for(tool(parsed, ctx), timeout)
         except ToolError as exc:
-            return ToolResult(str(exc), is_error=True)
+            return ToolResult(str(exc), is_error=True, quiet=exc.quiet)
         except asyncio.TimeoutError:
             return ToolResult(f"`{tool.name}` timed out.", is_error=True)
         except asyncio.CancelledError:

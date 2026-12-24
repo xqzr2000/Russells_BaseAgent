@@ -7,7 +7,11 @@ Newest first. Task entries link their folder; PR numbers link the code.
 - Jack draws a random DABStep question and hands over to the data analyst, who explains it, does one
   step per message with the code, the result and what it teaches, and submits when told to.
 - The answer is checked against the published answer or our own scored runs. He gets only the
-  verdict, and every lesson is saved so a wrong answer can be traced.
+  verdict, and every lesson is saved so a wrong answer can be traced
+  ([#71](https://github.com/xqzr2000/Russells_BaseAgent/pull/71)).
+- The first live lesson (DABStep 1681, right in 7 steps, about 2 cents) showed what a viewer can't follow: a
+  21-column table, long code, unexplained terms, a doubt checked on one case of 21, and a "second check"
+  that reused the first one's code. The next version has step cards and teaching rules for each of these.
 - → [data analyst](../docs/agents/analyst.md#lessons-a-question-solved-on-screen)
 
 ## 2026-12-14 – 12-23 · Task 03: Spider 2.0-Lite, with a held-out set

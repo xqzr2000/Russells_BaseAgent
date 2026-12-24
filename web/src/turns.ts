@@ -7,6 +7,7 @@ export interface ToolRun {
   args: string;
   result?: string;
   isError?: boolean;
+  quiet?: boolean; // a note between the harness and the model; lessons leave it out
   durationMs?: number;
   progress?: string; // latest status line while it runs (e.g. a delegated agent's step)
   attachments: Attachment[];
@@ -129,6 +130,7 @@ export function buildTurns(events: AgentEvent[]): Turn[] {
         if (run) {
           run.result = event.content;
           run.isError = event.is_error;
+          run.quiet = event.quiet;
           run.durationMs = event.duration_ms;
           run.attachments = event.attachments;
         }

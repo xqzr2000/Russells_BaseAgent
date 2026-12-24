@@ -81,6 +81,7 @@ Before the first lesson, run `make lesson-data` once (DABStep and our own scored
 Code: [`lesson.py`](../../src/baseagent/agents/analyst/lesson.py) (`AnalystLessonAgent`),
 [`benchmark_tasks.py`](../../src/baseagent/agents/analyst/benchmark_tasks.py),
 [`lesson_guard.py`](../../src/baseagent/agents/analyst/lesson_guard.py),
+[`cards.py`](../../src/baseagent/agents/analyst/cards.py), [`LessonCards.tsx`](../../web/src/components/LessonCards.tsx),
 [tests](../../tests/agents/test_analyst_lesson.py). It is a subclass, so the unattended
 benchmark runs keep exactly the prompt and tools they were measured with.
 
@@ -90,11 +91,17 @@ benchmark runs keep exactly the prompt and tools they were measured with.
   leaderboard marked each answer of our seven runs right or wrong. That settles 362 of the other 444.
   On the 82 we have never got right, a repeated wrong answer is known to be wrong, and anything
   else shows as *can't be checked*. Other teams' results are never used.
+- **The cards.** A step's code, printed numbers, tables (`display(df)`) and charts, with what it teaches at
+  the bottom. A result too wide to read (more than 8 columns, or several very long lines) goes back to
+  him once, to pick what matters. Code that really failed stays on screen; a reminder from the harness
+  ("one step per message") doesn't.
 - **He doesn't know the answer.** The check returns only the verdict. His Python session can't open
   the repo's answer files, use the network or start programs. This stops him looking something
   up; it isn't a full sandbox.
 - **One submission per question.** Every lesson is saved in `runs/lessons/` as one file with the
   question, the steps, the answer, the verdict and the log. A wrong answer is traced from that file.
+
+In every chat, a skill's text goes to the model and the log but never to the browser: skills can be private.
 
 Lessons are not benchmark results and never count as such.
 
