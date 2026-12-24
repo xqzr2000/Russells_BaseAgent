@@ -892,3 +892,36 @@ def test_skill_text_stays_out_of_the_notebook(chat, tmp_path, monkeypatch):
     send("yes")
     everything = json.dumps(saved_notebook(tmp_path, "dabstep-5"))
     assert "his notes on secret method" in everything and "PRIVATE STEPS" not in everything
+
+
+# ---------------------------------------------------------------- the next question in the same chat
+
+async def test_the_next_question_is_in_the_conversation_and_drawn_once(spider2, lesson):
+    """Live, Dec 23: "Explain this question" alone, after an earlier lesson, made him draw again, twice."""
+    agent = lesson([call("draw_task", {"task": "5"}), say("Start?"),
+                    call("draw_task", {"task": "Spider 29"}), call("draw_task"), say("The total. Start?"),
+                    query(), say("S.")])
+    try:
+        await agent.run("DABStep 5")
+        opened = await agent.run("another")
+        assert opened.final_text == "The total. Start?" and agent.lesson["task"].task_id == "local029"
+        await agent.run("next")
+    finally:
+        await agent.close()
+    first, second = [r["messages"][-1]["content"] for r in (agent.llm.requests[1], agent.llm.requests[3])]
+    assert "Which issuing country has the most transactions?" in first
+    assert "Give each customer's name and total amount." in second and "Shop-A" in second
+    again = [e for e in tool_ends(agent, turn=4)][0]
+    assert again["is_error"] and again["quiet"] and "already drawn, Spider local029" in again["content"]
+    assert "new_question" not in agent.state and len(agent.lesson["steps"]) == 1
+
+
+async def test_a_question_that_says_submit_doesnt_allow_submitting(repo, lesson, monkeypatch):
+    task = benchmark_tasks.BenchmarkTask("DABStep", "5", "easy", "Which country should submit first?", COUNTRY)
+    monkeypatch.setattr(benchmark_tasks, "find", lambda wanted: task)
+    agent = lesson([call("draw_task", {"task": "5"}), submit(), say("Start?")])
+    try:
+        await agent.run("DABStep 5")
+    finally:
+        await agent.close()
+    assert tool_ends(agent, turn=2)[0]["is_error"] and agent.lesson["verdict"] is None

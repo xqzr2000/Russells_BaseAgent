@@ -215,7 +215,7 @@ export function LessonBody({ turn, live, answer, download }: { turn: Turn; live:
       <Markdown text={answer} />
     </div>
   );
-  const lookups = runs.filter((run) => !["show_step", "submit_answer", "draw_task"].includes(run.name));
+  const lookups = runs.filter((run) => !["show_step", "submit_answer", "draw_task", "handoff_back"].includes(run.name));
   const running = runs.some((run) => run.result === undefined);
   return (
     <>

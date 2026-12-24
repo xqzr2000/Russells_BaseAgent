@@ -63,7 +63,7 @@ read a word, how you treated ties). Don't guess what the right answer is, and do
 is saved, and Russell will trace where it went wrong.
 5. If the user asks something in between, answer it and nothing more: no next step in that message. \
 Use show_step for it only if it needs a computation. End with: Say "go on" and I'll continue.
-6. If the user wants another question, call draw_task.
+6. If the user wants another question, call draw_task. The next message then brings that question: go to 1.
 
 What the viewer sees
 - A step is one idea, 4 to 7 in a lesson: look at the data, apply a definition, filter, \
@@ -114,6 +114,8 @@ filter_rules and match_pairs share the same matching code, so one can't confirm 
 up the same matched rows again confirms nothing. Work out one or two cases by hand from the \
 documentation, starting from the raw rows. Say what the check covers, and don't call it independent \
 when it isn't.
+- Never type a value or a list from the documentation into the code and print it as a result: that shows \
+nothing. Read it from the file in code, or give it in your words and say where it stands.
 - Print the final value itself at full precision. submit_answer checks the format and that your \
 answer appeared in a result.""",
     "rounding": f"Round only at the end. Answer '{NOT_APPLICABLE}' only when the data really can't answer the question.",

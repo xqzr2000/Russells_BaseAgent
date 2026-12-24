@@ -105,6 +105,13 @@ def pick(task: str) -> tuple[BenchmarkTask, bool, str]:
     return chosen, True, note
 
 
+def start_message(task: BenchmarkTask) -> str:
+    """The message that opens a lesson. It names the question although the instructions have it too: with
+    "this question" alone, after an earlier lesson, he thought he had been given none, drew another and
+    handed the chat back (first random second question, Dec 23)."""
+    return f"{START_MESSAGE}\n\n{task.label}:\n{quoted(task.shown)}"
+
+
 def how_chosen(drawn: bool) -> str:
     return "Drawn at random" if drawn else "The one you asked for"
 
@@ -121,7 +128,7 @@ def hand_over_task(task: str = "", ctx: ToolContext = None) -> ToolResult:
             it empty: the question is drawn at random.
     """
     chosen, drawn, note = pick(task)
-    ctx.agent.state["handoff"] = {"to": LESSON_AGENT, "message": START_MESSAGE,
+    ctx.agent.state["handoff"] = {"to": LESSON_AGENT, "message": start_message(chosen),
                                   "payload": {"task": chosen, "drawn": drawn}}
     parts = [f"**{how_chosen(drawn)}: {chosen.label}**", quoted(chosen.shown), note,
              "This is one for the data analyst. He'll explain it and ask you for a yes. Then he works through it by "
@@ -137,6 +144,10 @@ def draw_task(task: str = "", ctx: ToolContext = None) -> ToolResult:
         task: Only when the user names a question: "DABStep 1305" or "Spider 29". Otherwise leave
             it empty: the question is drawn at random.
     """
+    lesson = ctx.agent.lesson
+    if lesson and lesson["started_turn"] == ctx.turn:
+        raise ToolError(f"The question is already drawn, {lesson['task'].label}: it is in the user's message and in "
+                        "your instructions. Explain that one now.", quiet=True)
     chosen, drawn, note = pick(task)
     # The new question may need the other tools (SQL or Python), so it starts in a turn of its own.
     ctx.agent.state["new_question"] = (chosen, drawn)
@@ -457,17 +468,18 @@ class AnalystLessonAgent(AnalystAgent):
             self.auto = via is None and self.goes_on(user_message)
             self._auto_turns = self._idle = 0
         self._last = None  # stays None when the turn is stopped
+        self.state.pop("new_question", None)  # one from a turn that was stopped
         result = await self.one_turn(user_message, via)
         if "new_question" in self.state:
             task, drawn = self.state.pop("new_question")
             self.start_lesson(task, drawn, turn=self.turn + 1)
             self.auto = self.auto_turn = False
-            result = await self.one_turn(START_MESSAGE, via=self.name)
+            result = await self.one_turn(start_message(task), via=self.name)
         self._last = result
         return result
 
     async def one_turn(self, message: str, via: str | None) -> TurnResult:
-        self.state["user_message"] = message
+        self.state["user_message"] = "" if via else message  # the user's own words: they allow submitting
         # Not AnalystAgent.run, which starts every message as a new question.
         result = await super(AnalystAgent, self).run(message, via)
         if self.lesson and result.stop_reason == "final" and GIVES_ANSWER.search(result.final_text):
