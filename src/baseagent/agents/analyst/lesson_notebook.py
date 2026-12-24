@@ -82,7 +82,12 @@ EXPECT_ERROR = '''
 @register_cell_magic
 def expect_error(line, cell):
     """Run a cell that failed in the lesson: show the error and go on."""
-    get_ipython().run_cell(cell)
+    shell = get_ipython()
+    shell.InteractiveTB.set_mode("Minimal")  # the error in one line, as in the lesson
+    try:
+        shell.run_cell(cell)
+    finally:
+        shell.InteractiveTB.set_mode("Context")
 '''
 
 HELPERS_SETUP = """

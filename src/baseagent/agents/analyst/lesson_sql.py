@@ -11,7 +11,9 @@ from typing import TYPE_CHECKING
 
 from baseagent.agents.analyst import benchmark_tasks, sql as unattended
 from baseagent.agents.analyst.cards import MAX_COLUMNS, SQL_LINES, query_blocks, too_wide
-from baseagent.agents.analyst.lesson import add_run, add_step, close_lesson, step_allowed, submitting_allowed
+from baseagent.agents.analyst.lesson import (
+    add_run, add_step, close_lesson, not_handed_in, step_allowed, submitting_allowed,
+)
 from baseagent.agents.analyst.lesson_notebook import query_outputs
 from baseagent.agents.analyst.sql import QUERY_SECONDS, format_result
 from baseagent.core.tools import ToolContext, ToolError, ToolResult, tool
@@ -68,7 +70,10 @@ async def submit_query(sql: str, summary: str, ctx: ToolContext = None) -> ToolR
     agent: AnalystLessonAgent = ctx.agent
     lesson = submitting_allowed(agent)
     # The same checks as in the unattended runs; a problem is refused once.
-    await unattended.submit_sql.handler(sql=sql, summary=summary, ctx=ctx)
+    try:
+        await unattended.submit_sql.handler(sql=sql, summary=summary, ctx=ctx)
+    except ToolError as problem:
+        raise not_handed_in(problem) from None
     submission = agent.state["submission"]
     result = await agent.database.query(submission["sql"])
     agent.lesson["submitted_outputs"] = query_outputs(result)

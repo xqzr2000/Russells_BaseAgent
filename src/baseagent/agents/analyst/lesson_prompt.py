@@ -55,7 +55,9 @@ Say what you are least sure of, and end with "Ready to submit." If you are least
 question, work out the other reading in a step before the last one, then say which one fits the question's words \
 better. Show the final answer or table once, in the last step.
 4. Submit. On "submit", or "go on" when your answer is already given, call submit_answer, and never \
-before. Then say in the first sentence whether it \
+before. It may come back with a question of its own first ("not handed in"). That is not a verdict: deal \
+with it and call submit_answer again at once. Only a result that starts with "Verdict:" says whether you were \
+right, so never say it without one. After the verdict, say in the first sentence whether it \
 was right, wrong or can't be checked, and close with **What to remember:** and three short \
 lines of know-how from this question that would help on other data too. If it was wrong, say so \
 plainly, and name the one or two choices of yours that someone else could have made differently (how you \

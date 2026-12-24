@@ -568,6 +568,27 @@ def test_two_turns_without_a_step_hand_back_to_the_user(chat):
     assert len(turns(send("yes"))) == 2
 
 
+def test_a_question_from_our_own_check_is_not_a_verdict(chat, tmp_path):
+    """Spider local355, Dec 23: "Answer not accepted yet" was reported as "It was wrong"; no verdict, no notebook."""
+    send = chat([call("draw_task", {"task": "5"}), say("Shall I start?"), step(), say(LAST),
+                 submit("France"), say("It was wrong."), submit(), say("It was right.")])
+    send("Show me DABStep 5")
+    lesson = send("yes")
+    refused, verdict = [e for e in lesson if e["type"] == "tool_end" and e["name"] == "submit_answer"]
+    assert refused["is_error"] and "NO verdict yet" in refused["content"] and "France" in refused["content"]
+    assert [message for message, _ in turns(lesson)] == ["yes", "submit", lesson_module.SUBMIT_AGAIN]
+    assert card_of(verdict)["status"] == "right"
+    assert len(list((tmp_path / "runs" / "lessons").glob("*.ipynb"))) == 1
+
+
+def test_without_a_verdict_it_stops_after_a_second_try(chat):
+    send = chat([call("draw_task", {"task": "5"}), say("Shall I start?"), step(), say(LAST), say("Hm."), say("Hm again."),
+                 submit(), say("It was right.")])
+    send("Show me DABStep 5")
+    assert len(turns(send("yes"))) == 3
+    assert any(e["type"] == "tool_end" and card_of(e)["status"] == "right" for e in send("go on"))
+
+
 def test_an_error_ends_the_run(chat):
     send = chat([call("draw_task", {"task": "5"}), say("Shall I start?"), step()])  # then the model fails
     send("Show me DABStep 5")
@@ -707,6 +728,19 @@ def test_a_spider_lesson_from_jack(spider2, chat):
     done = card_of(verdict)
     assert done["status"] == "right" and done["code"] == TOTALS and done["result"] == [table]
     assert lesson[-1]["final_text"] == "It was right."
+
+
+async def test_a_query_our_check_asks_about_can_be_handed_in_again(spider2, lesson):
+    agent = lesson([call("draw_task", {"task": "Spider 29"}), say("Start?"), query(), say("**My answer:** Ann 15."),
+                    hand_in("SELECT name FROM customers WHERE 0"), hand_in(), say("It was right.")])
+    try:
+        for message in ("Spider 29", "next", "submit"):
+            await agent.run(message)
+        refused, verdict = tool_ends(agent, agent.turn)
+        assert "NO verdict yet" in refused["content"] and "submit the same query again" in refused["content"]
+        assert card_of(verdict)["status"] == "right"
+    finally:
+        await agent.close()
 
 
 @pytest.mark.parametrize("sql, status", [

@@ -70,6 +70,8 @@ START_MESSAGE = "Explain this question to me first: what it asks, the data, what
 # The lesson's own pace. After the user's yes, these messages come by themselves.
 PAUSE_SECONDS = 6.0  # time to read a card before the next one starts
 NEXT, SUBMIT = "next", "submit"
+SUBMIT_AGAIN = ("submit. Nothing has been handed in yet, so there is no verdict. Call submit_answer now, with the "
+                "answer you stand by.")
 WRAP_UP = "next. Make this the last step: work out the final answer in it, then give it."
 WRAP_UP_STEPS = 8
 MAX_AUTO_TURNS = 20
@@ -210,6 +212,14 @@ def submitting_allowed(agent: AnalystLessonAgent) -> dict[str, Any]:
     return lesson
 
 
+def not_handed_in(problem: ToolError) -> ToolError:
+    """A refusal by the unattended checks, in words that can't be taken for the verdict. He once told the
+    viewer "It was wrong" on "Answer not accepted yet" and stopped: no verdict, no notebook (Dec 23)."""
+    return ToolError(f"Not handed in, so there is NO verdict yet. This is only a check of ours with a question; it "
+                     f"doesn't know whether the answer is right. {problem} Do that now, in this same message, before "
+                     "you write anything to the viewer. If you change the answer, say so after the verdict.")
+
+
 def close_lesson(agent: AnalystLessonAgent, submission: dict[str, Any], verdict: Verdict, **shown: Any) -> ToolResult:
     agent.lesson.update(submission=submission, verdict={"status": verdict.status, "how": verdict.how})
     notebook = agent.notebook_attachment()
@@ -273,7 +283,10 @@ def submit_answer(answer: str, summary: str, ctx: ToolContext = None) -> ToolRes
     agent: AnalystLessonAgent = ctx.agent
     lesson = submitting_allowed(agent)
     # The same format and evidence checks as in the unattended runs; a problem is refused once.
-    analyst.submit_answer.handler(answer=answer, summary=summary, ctx=ctx)
+    try:
+        analyst.submit_answer.handler(answer=answer, summary=summary, ctx=ctx)
+    except ToolError as problem:
+        raise not_handed_in(problem) from None
     submission = agent.state["submission"]
     verdict = benchmark_tasks.check(lesson["task"], submission["answer"])
     return close_lesson(agent, submission, verdict, answer=submission["answer"])
@@ -308,7 +321,9 @@ class AnalystLessonAgent(AnalystAgent):
     delegatable = False
     handoff_target = True
     examples = ["Show me a data analyst task.", "Show me DABStep 1305.", "Show me Spider 29."]
-    default_settings = {**AnalystAgent.default_settings, "max_steps": 15}
+    # The analyst's limit is for one question. A chat can hold several lessons, and his notes on the tables
+    # were summarized away in the middle of the second one.
+    default_settings = {**AnalystAgent.default_settings, "max_steps": 15, "compact_threshold_tokens": 150_000}
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -501,17 +516,15 @@ class AnalystLessonAgent(AnalystAgent):
             return None
         if self._auto_turns >= MAX_AUTO_TURNS:
             return None
+        submitted = self.state.get("user_message") in (SUBMIT, SUBMIT_AGAIN)  # and still no verdict
         if lesson["answered"]:
-            message = SUBMIT
+            message = SUBMIT_AGAIN if submitted else SUBMIT
         elif len(lesson["steps"]) >= WRAP_UP_STEPS:
             message = WRAP_UP
         else:
             message = NEXT
         # A turn with nothing to show for it gets one more try, then the user decides.
-        if message == SUBMIT:
-            stuck = self.state.get("user_message") == SUBMIT
-        else:
-            stuck = lesson["step_turn"] != self.turn
+        stuck = submitted if lesson["answered"] else lesson["step_turn"] != self.turn
         self._idle = self._idle + 1 if stuck else 0
         if self._idle > 1:
             return None

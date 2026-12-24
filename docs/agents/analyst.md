@@ -110,6 +110,9 @@ benchmark runs keep exactly the prompt and tools they were measured with.
 - **Running by itself.** After a turn, the chat asks the agent for a `follow_up()`: the next message and a
   pause. The lesson answers "next" until an answer is on screen, then "submit". It stops at the verdict, an
   error, a question, two turns without a step, or 20 turns.
+- **A check isn't a verdict.** Before an answer goes in, the unattended checks can come back with a question
+  (a format, a column named like the question's words). In a lesson that says plainly that nothing was handed
+  in. If he stops there anyway, he is told once more to submit.
 - **He doesn't know the answer.** The check returns only the verdict. His Python session can't open
   the repo's answer files, use the network or start programs. This stops him looking something
   up; it isn't a full sandbox. For a Spider question he has no Python and no files, only that question's

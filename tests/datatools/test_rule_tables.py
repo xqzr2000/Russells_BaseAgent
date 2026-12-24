@@ -291,3 +291,12 @@ def test_match_pairs_refuses_repeated_row_labels(record_cols):
                         record_cols=["scenario", *record_cols])
     assert pairs.groupby("record").size().tolist() == [2, 1] * 3
     assert pairs.groupby("scenario").size().to_dict() == {"A": 3, "B": 3, "C": 3}
+
+
+def test_match_pairs_refuses_one_rules_id_as_the_name_of_the_id_field():
+    """Live lesson, Dec 23: rule_id=276 matched every rule and gave a column named 276."""
+    records, rules = pd.DataFrame({"aci": ["A"]}), [{"ID": 276, "aci": ["A"]}, {"ID": 7, "aci": []}]
+    with pytest.raises(ValueError, match="NAME of their ID field"):
+        match_pairs(records, rules, ["aci"], rule_id=276)
+    assert list(match_pairs(records, rules, ["aci"], rule_id="ID")["ID"]) == [276, 7]
+    assert match_pairs(records, [], ["aci"], rule_id="ID").empty
