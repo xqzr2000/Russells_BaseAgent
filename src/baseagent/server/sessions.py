@@ -103,6 +103,9 @@ class Session:
             target = request.get("to")
             next_agent = self.agent if target in (None, self.agent.name) else self.specialist(target)
             self.active = None if next_agent is self.agent else target
+            if "payload" in request:
+                next_agent.turn = self.turns
+                next_agent.receive_handoff(request["payload"])
             await record(ev.Handoff(turn=self.turns, from_agent=agent.name, to_agent=next_agent.name,
                                     title=next_agent.title, ui_state=next_agent.ui_state()))
             note = request.get("note")
@@ -169,7 +172,8 @@ class SessionManager:
 
     def update_settings(self, session: Session, changes: dict[str, Any]) -> AgentSettings:
         merged = {**session.agent.settings.model_dump(), **changes}
-        session.agent.settings = AgentSettings.model_validate(merged)
+        # The agent's own settings class: the analyst's has more fields (its tool set).
+        session.agent.settings = type(session.agent.settings).model_validate(merged)
         for specialist in session.specialists.values():  # they follow the chat's model choice
             inherited = {key: getattr(session.agent.settings, key) for key in INHERITED_SETTINGS}
             specialist.settings = specialist.settings.model_copy(update=inherited)

@@ -16,6 +16,7 @@ Override these (all optional):
     is_final(message)            when a turn is finished
     format_observation(result)   how a tool result is shown to the model
     output_files()               files it produced for the user to download
+    receive_handoff(payload)     what another agent passes along with the chat
     ui_state()                   live state the UI draws (e.g. a chess board)
 
 Rule for subclasses: ``__init__`` only stores options. Anything that needs
@@ -192,6 +193,10 @@ class BaseAgent:
     def output_files(self) -> list[Attachment]:
         """Files this agent has produced for the user (shown as downloads after a delegation)."""
         return []
+
+    def receive_handoff(self, payload: dict[str, Any]) -> None:
+        """Take what the agent handing over the chat passes along besides the message (e.g. a
+        lesson's question). Called before this agent answers, with ``turn`` already set."""
 
     def ui_state(self) -> dict[str, Any]:
         """Extra live state the chat room draws besides messages (e.g. ``{"board": ...}``).

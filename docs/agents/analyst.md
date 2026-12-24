@@ -67,6 +67,37 @@ The knowledge skills can be switched off with `use_skills=False` (the Spider v1 
 limited to some areas with `skill_areas` (Spider v2 on: `["sql"]`, so the DABStep rule-table
 skills stay out).
 
+## Lessons: a question solved on screen
+
+Scores say how often the analyst is right; a lesson shows how he works. Say *show me a data
+analyst task* to Jack: he draws a random question and hands the chat over. The analyst explains
+the question and his plan, then does one step per message. Each step is a card with what he does
+and why, the code and the real result, followed by what it tells us, the easy mistake at that
+point, and what comes next. Say *next* to go on, ask anything in between, and say *submit* to
+have the answer checked.
+
+Before the first lesson, run `make lesson-data` once (DABStep and our own scored runs, about 30 MB).
+
+Code: [`lesson.py`](../../src/baseagent/agents/analyst/lesson.py) (`AnalystLessonAgent`),
+[`benchmark_tasks.py`](../../src/baseagent/agents/analyst/benchmark_tasks.py),
+[`lesson_guard.py`](../../src/baseagent/agents/analyst/lesson_guard.py),
+[tests](../../tests/agents/test_analyst_lesson.py). It is a subclass, so the unattended
+benchmark runs keep exactly the prompt and tools they were measured with.
+
+- **The draw** is done by code, from all 454 different DABStep questions, including the ones he has never
+  got right. *Show me DABStep 1305* opens one by number, for looking into a mistake. Spider comes next.
+- **The check.** Ten questions have a published answer. For the others the key is our own results: the
+  leaderboard marked each answer of our seven runs right or wrong. That settles 362 of the other 444.
+  On the 82 we have never got right, a repeated wrong answer is known to be wrong, and anything
+  else shows as *can't be checked*. Other teams' results are never used.
+- **He doesn't know the answer.** The check returns only the verdict. His Python session can't open
+  the repo's answer files, use the network or start programs. This stops him looking something
+  up; it isn't a full sandbox.
+- **One submission per question.** Every lesson is saved in `runs/lessons/` as one file with the
+  question, the steps, the answer, the verdict and the log. A wrong answer is traced from that file.
+
+Lessons are not benchmark results and never count as such.
+
 ## Rule-table helpers
 
 Tested functions are already imported in the Python session

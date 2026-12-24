@@ -1,4 +1,4 @@
-.PHONY: setup knowledge colab-setup colab-login colab-check dev start stop dev-log server web test typecheck check build serve clean sandbox-images test-docker eval-card dabstep-data eval-dabstep dabstep-check dabstep-scores dabstep-run dabstep-regress dabstep-traj spider-split spider-lock spider-check spider-run spider-traj spider-health spider-compare spider-bundle spider-round
+.PHONY: setup knowledge colab-setup colab-login colab-check dev start stop dev-log server web test typecheck check build serve clean sandbox-images test-docker eval-card dabstep-data lesson-data eval-dabstep dabstep-check dabstep-scores dabstep-run dabstep-regress dabstep-traj spider-split spider-lock spider-check spider-run spider-traj spider-health spider-compare spider-bundle spider-round
 
 setup:            ## install Python (uv) and UI (npm) dependencies
 	uv sync
@@ -63,6 +63,12 @@ dabstep-regress:  ## rerun questions an earlier submission got right and compare
 
 dabstep-traj:     ## what the analyst did, step by step: make dabstep-traj RUNS="runs/dabstep/<a> runs/dabstep/<b>" [SCORES="<a scores> <b scores>"]
 	uv run python evals/dabstep/traj.py $(RUNS) $(if $(SCORES),--scores $(SCORES)) --out $(lastword $(RUNS))/trajectories.md
+
+OUR_DABSTEP = Jack-v1 Jack-v2 Jack-v3 Jack-v4 Jack-v4r Jack-v5 Jack-v5r
+
+lesson-data:      ## for the chat room's data-analyst lessons: DABStep, and our own scored runs to check answers against
+	$(DABSTEP) data
+	@for a in $(OUR_DABSTEP); do $(DABSTEP) scores --organisation xqzr2000 --agent $$a || exit 1; done
 
 dabstep-check:    ## check an answers file before submitting: make dabstep-check ANSWERS=path.jsonl
 	$(DABSTEP) check $(ANSWERS)

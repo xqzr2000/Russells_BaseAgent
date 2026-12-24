@@ -42,6 +42,9 @@ at its commit for it.
 - **Russell's prediction, 2026-12-23:** v5 scores below 79%, and beats v1 by 15 points. On the old
   questions the gap was 28.
 
+*Changed later the same day: v5 isn't frozen. The analyst keeps being developed, and the next version is
+run with our newest one ([roadmap](roadmap.md)). The plan and the prediction above stay as written, for v5.*
+
 ## What we'd change about a held-out test
 
 Our Spider split gave 45 questions to learn from and 90 to test on. We would turn that round and
