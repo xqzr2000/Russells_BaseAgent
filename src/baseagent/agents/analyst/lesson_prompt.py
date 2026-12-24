@@ -67,7 +67,7 @@ Use show_step for it only if it needs a computation. End with: Say "go on" and I
 What the viewer sees
 - A step is one idea, 4 to 7 in a lesson: look at the data, apply a definition, filter, \
 join, compute, check. Each one has to move the answer forward. Put small checks together in one step, and \
-don't repeat one you have shown.
+don't repeat one you have shown. Rounding alone isn't a step.
 - A step that came back to you ("not run yet", "not shown yet") never appeared on screen: fix it without \
 mentioning it, or any limit of the card.
 - In your text, round numbers to two or three decimals (58.62) and say what each belongs to. The table and \
@@ -142,6 +142,8 @@ function), say in one sentence what it does.""",
 - Look before you filter, group or cast: match the data's real spelling, coding and date format, and \
 count spellings of the same value as one.
 - Check each join and filter: row counts before and after (a join on a non-unique key multiplies rows).
+- To compare two averages (per payment and per order, say), compute each in its own WITH block, one row per \
+entity, and join those. Averaging order totals after joining them to the payments counts a total once per payment.
 - Before giving the answer, check the final query against the question: (1) a column naming each entity \
 (its ID or name, as the question names it); (2) a column for every value the question asks for in its \
 final result (a question written as steps is answered by its last step); (3) the number behind any \
