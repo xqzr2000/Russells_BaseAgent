@@ -62,8 +62,8 @@ START_MESSAGE = "Explain this question to me first: what it asks, the data, what
 # The lesson's own pace. After the user's yes, these messages come by themselves.
 PAUSE_SECONDS = 6.0  # time to read a card before the next one starts
 NEXT, SUBMIT = "next", "submit"
-WRAP_UP = "next. That's enough steps: give your answer now, from what you have."
-WRAP_UP_STEPS = 12
+WRAP_UP = "next. Make this the last step: work out the final answer in it, then give it."
+WRAP_UP_STEPS = 8
 MAX_AUTO_TURNS = 20
 # A whole message that only says to carry on, e.g. "yes", "ok, go on please", "run the rest".
 GO_ON = re.compile(

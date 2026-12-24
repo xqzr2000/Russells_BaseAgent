@@ -17,9 +17,10 @@ from baseagent import ScriptedLLM
 from baseagent.agents.analyst import agent as analyst_module
 from baseagent.agents.analyst import benchmark_tasks
 from baseagent.agents.analyst import lesson as lesson_module
-from baseagent.agents.analyst.cards import table_block
+from baseagent.agents.analyst.cards import query_blocks, table_block
 from baseagent.agents.analyst.agent import AnalystAgent
 from baseagent.agents.analyst.lesson import AnalystLessonAgent
+from baseagent.agents.analyst.sql import QueryResult
 from baseagent.core.workspace import Workspace
 from baseagent.server.app import create_app
 
@@ -554,7 +555,7 @@ def test_it_never_runs_on_without_an_end(chat, monkeypatch):
     send = chat([call("draw_task", {"task": "5"}), say("Shall I start?"), *more])
     send("Show me DABStep 5")
     said = [message for message, _ in turns(send("yes"))]
-    assert len(said) == 4 and said[1] == "next" and said[2].endswith("from what you have.")
+    assert len(said) == 4 and said[1] == "next" and "last step" in said[2]
 
 
 def test_two_turns_without_a_step_hand_back_to_the_user(chat):
@@ -733,6 +734,11 @@ async def test_each_question_gets_its_own_tools(spider2, lesson, monkeypatch, tm
     assert card_of(tool_ends(agent)[-1])["language"] == "python"
     # Nothing the model sees names the folder with the answers.
     assert str(spider2) not in json.dumps([r["messages"] for r in agent.llm.requests])
+
+
+def test_numbers_on_a_sql_card_have_no_rounding_noise():
+    result = QueryResult(columns=["a", "b", "c", "d"], total=1, rows=[(58.61799999999999, 130.29555555555555, 7, 1234567890.25)])
+    assert query_blocks(result)[0]["rows"] == [["58.618", "130.295555556", "7", "1234567890.25"]]
 
 
 async def test_a_sql_step_that_cant_be_read_is_sent_back_once(spider2, lesson):

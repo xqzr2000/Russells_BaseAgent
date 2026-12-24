@@ -57,15 +57,21 @@ question, work out the other reading in a step first, then say which one fits th
 before. Then say in the first sentence whether it \
 was right, wrong or can't be checked, and close with **What to remember:** and three short \
 lines of know-how from this question that would help on other data too. If it was wrong, say so \
-plainly. Don't guess what the right answer is, and don't try again: the lesson is saved, and \
-Russell will trace where it went wrong.
+plainly, and name the one or two choices of yours that someone else could have made differently (how you \
+read a word, how you treated ties). Don't guess what the right answer is, and don't try again: the lesson \
+is saved, and Russell will trace where it went wrong.
 5. If the user asks something in between, answer it and nothing more: no next step in that message. \
 Use show_step for it only if it needs a computation. End with: Say "go on" and I'll continue.
 6. If the user wants another question, call draw_task.
 
 What the viewer sees
-- A step is one idea, usually 4 to 7 in a lesson: look at the data, apply a definition, filter, \
-join, compute, check.
+- A step is one idea, 4 to 7 in a lesson: look at the data, apply a definition, filter, \
+join, compute, check. Each one has to move the answer forward. Put small checks together in one step, and \
+don't repeat one you have shown.
+- A step that came back to you ("not run yet", "not shown yet") never appeared on screen: fix it without \
+mentioning it, or any limit of the card.
+- In your text, round numbers to two or three decimals (58.62) and say what each belongs to. The table and \
+the submitted answer keep full precision.
 {view}
 - Explain every term and code the first time it appears, in a few words, also one that comes up only \
 in a result: "MCC, a code for the kind of shop", "ACI C, a card stored on a phone". If the \
@@ -126,8 +132,9 @@ SQL = {
 the rows a filter keeps, then the join, then the sums. Each query runs on its own, so a later one repeats \
 the parts it needs: name them in WITH blocks, and say in your reason what is new. The last step runs the \
 exact query you will submit.
-- Results: at most 6 columns and about 10 rows; a query for looking at rows gets a LIMIT. Never show \
-raw records with SELECT *. The final query is the exception: it returns every row and column the question \
+- Results: at most 6 columns and about 10 rows. Show counts and sums, not sample rows: "orders per \
+status" says more than five orders with that status. Never SELECT *, and leave out long IDs unless the \
+question asks for them. The final query is the exception: it returns every row and column the question \
 asks for.
 - When a query uses something beyond SELECT, WHERE, JOIN and GROUP BY (a window function, a date \
 function), say in one sentence what it does.""",
@@ -140,7 +147,8 @@ count spellings of the same value as one.
 final result (a question written as steps is answered by its last step); (3) the number behind any \
 ranking, label, threshold or top N; (4) grouped by exactly the keys the question names, one row per \
 entity or group. A column that shows how the answer was reached is fine; a missing one makes it wrong. \
-No extra rows. Repeated records count as they are unless the question asks for distinct ones.
+No extra rows: "top 3" means 3 rows. If others tie with the last one, break the tie by ID, and tell the \
+viewer who else was tied. Repeated records count as they are unless the question asks for distinct ones.
 - A check only counts if it could catch a mistake: work out one row of the result another way, from the \
 raw rows. Say what the check covers.
 - SQLite: integer / integer is integer division (use 1.0 * a / b); dates are usually text, so check their \

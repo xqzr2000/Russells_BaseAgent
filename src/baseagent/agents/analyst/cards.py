@@ -129,12 +129,15 @@ def result_blocks(result: CellResult) -> list[dict[str, Any]]:
 
 
 def query_blocks(result: QueryResult) -> list[dict[str, Any]]:
-    """The first rows of a query's result, as a table block."""
+    """The first rows of a query's result, as a table block. For the screen only: the model and the
+    answer check get the full values."""
     def cell(value: Any) -> str:
         if value is None:
             return "NULL"
         if isinstance(value, bytes):
             return f"<{len(value)} bytes>"
+        if isinstance(value, float):  # 58.618, not 58.61799999999999
+            return str(float(f"{value:.12g}"))
         text = " ".join(str(value).split())
         return text if len(text) <= CELL_CHARS else text[:CELL_CHARS - 1] + "…"
 

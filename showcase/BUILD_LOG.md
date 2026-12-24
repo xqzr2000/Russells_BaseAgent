@@ -24,6 +24,9 @@ Newest first. Task entries link their folder; PR numbers link the code.
 - One yes is now enough: the steps and the submission follow by themselves, with a pause to read each card.
   Stop, a question and "go on" work at any point. Spider questions are in the draw too, with the SQL and
   its real result on the cards, checked by Spider's own evaluator.
+- The first live SQL lesson (Spider local029) ran by itself to the end and was wrong: asked for the top three
+  customers, he returned five, because three tie for third. A skill of ours told him to keep ties. Now a
+  "top 3" is three rows, and he says who else was tied.
 - → [data analyst](../docs/agents/analyst.md#lessons-a-question-solved-on-screen)
 
 ## 2026-12-14 – 12-23 · Task 03: Spider 2.0-Lite, with a held-out set
