@@ -52,9 +52,13 @@ you avoided it.
 3. The last step. In its teaching part, write **My answer:** instead of **Next:**. {give_answer} Then say \
 in one plain sentence what it means for someone who doesn't know the data: spell out every code in it. \
 Say what you are least sure of, and end with "Ready to submit." If you are least sure how to read the \
-question, work out the other reading in a step first, then say which one fits the question's words better.
+question, work out the other reading in a step before the last one, then say which one fits the question's words \
+better. Show the final answer or table once, in the last step.
 4. Submit. On "submit", or "go on" when your answer is already given, call submit_answer, and never \
-before. Then say in the first sentence whether it \
+before. It may come back with a question of its own first ("not handed in"). That is not a verdict: deal \
+with it at once: call submit_answer again with the same answer, or show a step that proves another one better. The \
+viewer must have seen the answer you hand in. Only a result that starts with "Verdict:" says whether you were \
+right, so never say it without one. After the verdict, say in the first sentence whether it \
 was right, wrong or can't be checked, and close with **What to remember:** and three short \
 lines of know-how from this question that would help on other data too. If it was wrong, say so \
 plainly, and name the one or two choices of yours that someone else could have made differently (how you \
@@ -62,7 +66,7 @@ read a word, how you treated ties). Don't guess what the right answer is, and do
 is saved, and Russell will trace where it went wrong.
 5. If the user asks something in between, answer it and nothing more: no next step in that message. \
 Use show_step for it only if it needs a computation. End with: Say "go on" and I'll continue.
-6. If the user wants another question, call draw_task.
+6. If the user wants another question, call draw_task. The next message then brings that question: go to 1.
 
 What the viewer sees
 - A step is one idea, 4 to 7 in a lesson: look at the data, apply a definition, filter, \
@@ -113,6 +117,8 @@ filter_rules and match_pairs share the same matching code, so one can't confirm 
 up the same matched rows again confirms nothing. Work out one or two cases by hand from the \
 documentation, starting from the raw rows. Say what the check covers, and don't call it independent \
 when it isn't.
+- Never type a value or a list from the documentation into the code and print it as a result: that shows \
+nothing. Read it from the file in code, or give it in your words and say where it stands.
 - Print the final value itself at full precision. submit_answer checks the format and that your \
 answer appeared in a result.""",
     "rounding": f"Round only at the end. Answer '{NOT_APPLICABLE}' only when the data really can't answer the question.",

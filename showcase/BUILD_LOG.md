@@ -27,6 +27,9 @@ Newest first. Task entries link their folder; PR numbers link the code.
 - The first live SQL lesson (Spider local029) ran by itself to the end and was wrong: asked for the top three
   customers, he returned five, because three tie for third. A skill of ours told him to keep ties. Now a
   "top 3" is three rows, and he says who else was tied.
+- After the verdict, the lesson can be downloaded as a notebook. A video shows how he works; the notebook lets
+  a reader check it. It is built from the recording, and rerunning a DABStep and a SQL one from the top gave
+  the same results in every cell.
 - → [data analyst](../docs/agents/analyst.md#lessons-a-question-solved-on-screen)
 
 ## 2026-12-14 – 12-23 · Task 03: Spider 2.0-Lite, with a held-out set

@@ -275,8 +275,13 @@ def match_pairs(records: Any, rules: Any, fields: Iterable[str] | Mapping[str, s
     field_map = _field_map(fields)
     keys = list(field_map.values())
     rule_cols, record_cols = list(rule_cols), list(record_cols)
+    if rule_id is not None and rule_list and not any(rule_id in rule for rule in rule_list):
+        # Live lesson, Dec 23: rule_id=276 matched every rule and gave a column named 276 without a word.
+        raise ValueError(f"rule_id={rule_id!r} isn't a field of the rules. It is the NAME of their ID field, e.g. "
+                         'rule_id="ID"; it doesn\'t select one rule. For one rule, keep its rows afterwards: '
+                         'pairs[pairs["ID"] == 276].')
     _check_output_names(rule_id, rule_cols, record_cols)
-    missing =[k for k in [*keys, *record_cols] if k not in records.columns]
+    missing = [k for k in [*keys, *record_cols] if k not in records.columns]
     if missing:
         raise KeyError(f"records have no column(s) {missing}; add them (e.g. monthly values) first")
 
