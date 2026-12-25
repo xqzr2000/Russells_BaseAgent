@@ -91,7 +91,9 @@ Code: [`lesson.py`](../../src/baseagent/agents/analyst/lesson.py) (`AnalystLesso
 [`lesson_guard.py`](../../src/baseagent/agents/analyst/lesson_guard.py),
 [`cards.py`](../../src/baseagent/agents/analyst/cards.py), [`LessonCards.tsx`](../../web/src/components/LessonCards.tsx),
 [tests](../../tests/agents/test_analyst_lesson.py). It is a subclass, so the unattended
-benchmark runs keep exactly the prompt and tools they were measured with.
+benchmark runs keep exactly the prompt and tools they were measured with. In the chat room both are
+called *Data analyst*. The one in the agent list answers questions about your files; lessons
+start by asking Jack.
 
 - **The draw** is done by code: first the benchmark, half and half, then one of its questions: all 454
   different DABStep questions and all 135 Spider ones, including those he has never got right. *Show me

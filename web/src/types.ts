@@ -127,6 +127,8 @@ export interface AgentInfo {
   title: string;
   description: string;
   examples: string[];
+  /** False: only a handoff opens it, so the sidebar leaves it out. */
+  listed: boolean;
   default_settings: AgentSettings;
 }
 

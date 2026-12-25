@@ -10,6 +10,7 @@ Override these (all optional):
     skills_dir                   folder of SKILL.md skills for this agent
     optional_skills_dirs         more skills folders, skipped when missing
     delegatable                  True lets a coordinator hand it tasks
+    listed                       False leaves it out of the chat room's agent list
     system_prompt()              standing instructions
     get_tools()                  the tools it may call
     async setup() / close()      async resources (a Python kernel, a DB...)
@@ -115,6 +116,8 @@ class BaseAgent:
     # Offered to the coordinator's `handoff` tool: the chat switches to this agent, which then
     # talks with the user directly (for interactive work such as chess lessons).
     handoff_target: ClassVar[bool] = False
+    # False: no entry of its own in the chat room's agent list; only a handoff opens it.
+    listed: ClassVar[bool] = True
 
     def __init__(
         self,

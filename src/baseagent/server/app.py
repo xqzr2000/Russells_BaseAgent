@@ -165,7 +165,7 @@ def create_app(llm: LLMClient | None = None, log_dir: Path | None = None,
     async def agents():
         return [
             {"name": cls.name, "title": cls.title, "description": cls.description,
-             "examples": cls.examples,
+             "examples": cls.examples, "listed": cls.listed,
              "default_settings": cls.make_settings(model=default_model()).model_dump()}
             for cls in discover().values()
         ]

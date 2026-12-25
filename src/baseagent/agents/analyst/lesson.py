@@ -342,7 +342,7 @@ def code_version(root: Path) -> str | None:
 @register_agent
 class AnalystLessonAgent(AnalystAgent):
     name = LESSON_AGENT
-    title = "Data analyst (lesson)"
+    title = "Data analyst"  # to a viewer he is the same analyst, so one name and one entry in the list
     spoken_name = "the data analyst"
     description = (
         "Solves a random benchmark question on screen, in Python or SQL: what he does and why, the "
@@ -352,6 +352,7 @@ class AnalystLessonAgent(AnalystAgent):
     brief = "Solves a random benchmark question on screen, step by step, explaining each step."
     delegatable = False
     handoff_target = True
+    listed = False
     examples = ["Show me a data analyst task.", "Show me DABStep 1305.", "Show me Spider 29."]
     # The analyst's limit is for one question. A chat can hold several lessons, and his notes on the tables
     # were summarized away in the middle of the second one.

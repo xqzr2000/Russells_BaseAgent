@@ -40,6 +40,9 @@ def test_agents_and_config(tmp_path, monkeypatch):
         assert config["openai_key_configured"] is False and config["default_model"] == FAKE_MODEL
         assert config["default_agent"] == "coordinator"
         assert {"coordinator", "data_science"} <= {a["name"] for a in agents}
+        # A viewer sees one data analyst: the lesson agent has the same name and no entry of its own.
+        analysts = {a["name"]: a["listed"] for a in agents if a["title"] == "Data analyst"}
+        assert analysts == {"analyst": True, "analyst_lesson": False}
 
 
 def test_gpt6_options_and_default(tmp_path, monkeypatch):
