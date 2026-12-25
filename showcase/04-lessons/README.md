@@ -36,8 +36,13 @@ The model is GPT-6 Luna. The two finished lessons cost about 2.4 cents in model 
 | March | 337,746 | 314,141 |
 | April | 316,178 | 170,304 |
 
-He got this question wrong in all four of our benchmark runs too. It was one of the held-out
-questions, so we didn't change the agent to get it right. <!-- CAUSE: add once checked on the real database -->
+The cause is one choice: he carried every customer's balance forward to the last day in the database, April 28.
+The benchmark stops at each customer's own last transaction. We reran his query with only that changed and got
+the expected totals, to within 0.1. April moves most, because that is where the added days are. The question
+doesn't say which one it means, and he didn't name it as a choice he had made.
+
+He got this question wrong in all four of our benchmark runs too. It was one of the held-out questions, so we
+didn't change the agent to get it right.
 
 **The right one** is an easy question. His cross-check in step 3 adds up the merchant's yearly totals, but
 all payments are from 2023, so it could not have failed. He says so himself on screen.
