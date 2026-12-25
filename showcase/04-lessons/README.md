@@ -7,10 +7,10 @@ Here you can watch him: Jack draws a benchmark question at random and hands the 
 analyst explains the question, solves it one step at a time, says what each result means, and
 submits. The benchmark's check then says right or wrong, on screen.
 
-<!-- VIDEO: replace this comment with the github.com/user-attachments/assets/... link, on a line of its own -->
+[![Watch the 30-second video: Jack draws a question and the data analyst solves it](assets/Analyst_Demo_20261225.jpg)](assets/Analyst_Demo_20261225.mp4)
 
-The recording is edited; the notebooks below hold the complete lessons. The file is
-[`Data_Analyst_Lessons_20261224.mp4`](assets/Data_Analyst_Lessons_20261224.mp4).
+A 30-second cut of all three questions, including the wrong answer ([`Analyst_Demo_20261225.mp4`](assets/Analyst_Demo_20261225.mp4)).
+Most steps are cut or go by quickly; the notebooks below hold the complete lessons.
 
 ## What you see
 
@@ -18,9 +18,9 @@ Three questions, drawn one after another in one chat. All three are here, whatev
 
 | | Question | Result | Steps | The whole lesson |
 | --- | --- | --- | --- | --- |
-| 1 | **Spider local299**, SQL: monthly totals of each bank customer's best 30-day average balance | **Wrong** | 7 | [notebook](lessons/Spider_local299_lesson.ipynb) |
+| 1 | **Spider local299**, SQL: monthly totals of each bank customer's best 30-day average balance | **Wrong** | 7 | [notebook](assets/Spider_local299_lesson.ipynb) |
 | 2 | **Spider local017**, SQL: the year whose two most common accident causes differ from other years | Stopped by Russell before the explanation, so no answer | 0 | |
-| 3 | **DABStep 54** (easy), Python: the merchant with the highest total payment amount | **Right** | 4 | [notebook](lessons/DABStep_54_lesson.ipynb) [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/xqzr2000/Russells_BaseAgent/blob/main/showcase/04-lessons/lessons/DABStep_54_lesson.ipynb) |
+| 3 | **DABStep 54** (easy), Python: the merchant with the highest total payment amount | **Right** | 4 | [notebook](assets/DABStep_54_lesson.ipynb) [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/xqzr2000/Russells_BaseAgent/blob/main/showcase/04-lessons/assets/DABStep_54_lesson.ipynb) |
 
 Jack appears at the start only: once the analyst has the chat, he draws the next question himself.
 The model is GPT-6 Luna. The two finished lessons cost about 2.4 cents in model use.
