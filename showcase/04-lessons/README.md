@@ -11,8 +11,8 @@ Watch the 30-second video: Jack draws a question and the data analyst solves it.
 
 https://github.com/user-attachments/assets/85cbf800-5620-4aa4-88c7-8f37f54aef5c
 
-A 30-second cut of all three questions, including the wrong answer ([`Analyst_Demo_20261225.mp4`](assets/Analyst_Demo_20261225.mp4)).
-Most steps are cut or go by quickly; the notebooks below hold the complete lessons.
+- A 30-second cut of all three questions, including the wrong answer.
+- Most steps are cut or go by quickly; the notebooks below hold the complete lessons.
 
 ## What you see
 
