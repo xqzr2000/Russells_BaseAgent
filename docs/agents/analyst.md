@@ -131,7 +131,8 @@ start by asking Jack.
 
 In every chat, a skill's text goes to the model and the log but never to the browser: skills can be private.
 
-Lessons are not benchmark results and never count as such.
+Lessons are not benchmark results and never count as such. Three recorded ones, with their notebooks, are in
+the [showcase](../../showcase/04-lessons/).
 
 ## Rule-table helpers
 

@@ -22,7 +22,7 @@ Settings. See the [build log](../showcase/BUILD_LOG.md) for progress.
 | Nov 30 – Dec 5 | Close the card-classifier task: last harness fixes, one confirming run | done |
 | Dec 9 – Dec 13 | **DABStep**: a multi-step data-analysis benchmark over documents and tables. 51.1% → 79.3% (mean of two runs) over five versions ([showcase](../showcase/02-dabstep/)) | done |
 | Dec 14 – Dec 23 | **Spider 2.0-Lite**, SQLite part: text-to-SQL, with a held-out set of databases the agent never saw. Dev 78% → 89% over four versions; the gain is not shown to carry over to the new databases ([showcase](../showcase/03-spider/)) | done |
-| Now | **Lessons**: Jack draws a random DABStep or Spider question and the data analyst solves it on screen, step by step, for the showcase. Wrong answers are traced and fixed | in progress |
+| Dec 23 – Dec 24 | **Lessons**: Jack draws a random DABStep or Spider question and the data analyst solves it on screen, step by step ([showcase](../showcase/04-lessons/)). Wrong answers are traced from the saved log | done |
 | Next, until DABStep's new version is out | **Kaggle Playground**: one tabular competition, done well (fixed CV split, a baseline, one idea per experiment, a final submission) | planned |
 | When released | **DABStep, new version**: our newest data analyst, on questions he has never seen; then improvement rounds | planned |
 | May 3 – Jun 30 | Deploy, monitor, A/B test two harness versions; Jack's recruiter abilities; public URL | committed |

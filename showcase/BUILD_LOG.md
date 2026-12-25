@@ -2,6 +2,15 @@
 
 Newest first. Task entries link their folder; PR numbers link the code.
 
+## 2026-12-24 · Lessons recorded for the showcase
+
+- Three questions drawn one after another in one chat: Spider local299 (wrong), Spider local017 (stopped before
+  the explanation) and DABStep 54 (right). All three are on the page, with a notebook for each finished one.
+- Before recording: every finished lesson ends with a verdict and a notebook, only an answer the viewer has
+  seen can be handed in ([#76](https://github.com/xqzr2000/Russells_BaseAgent/pull/76)), and viewers see one
+  *Data analyst* ([#77](https://github.com/xqzr2000/Russells_BaseAgent/pull/77)).
+- → [04-lessons](04-lessons/)
+
 ## 2026-12-23 · Lessons: the data analyst solves a question on screen
 
 - Jack draws a random DABStep question and hands over to the data analyst, who explains it, does one
