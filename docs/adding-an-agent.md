@@ -29,6 +29,7 @@ agent, and the UI renders any tool's results and attachments.
 | `default_settings` | `AgentSettings()` | different step limit, compaction, model |
 | `skills_dir` | none | the agent has `SKILL.md` playbooks |
 | `delegatable` | `False` | the coordinator should be able to hand it tasks |
+| `listed` | `True` | `False` if only a handoff should open it: no entry of its own in the agent list |
 | `output_files()` | none | it produces files the user should download after a delegation |
 
 ### The three subclassing rules

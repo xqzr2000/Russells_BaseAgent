@@ -35,7 +35,7 @@ export function ChatSidebar({ agents, agent, sessions, sessionId, locked, offlin
         {agents.length > 0 && (
           <nav className="sidebar-group" aria-labelledby="agents-heading">
             <h2 id="agents-heading">Agents</h2>
-            {agents.map((item) => (
+            {agents.filter((item) => item.listed).map((item) => (
               <button
                 key={item.name}
                 type="button"

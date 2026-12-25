@@ -444,7 +444,7 @@ def test_jack_draws_a_question_and_hands_over(repo, tmp_path):
         assert jack["final_text"].startswith("**Drawn at random: DABStep ") and "> Guidelines:" in jack["final_text"]
         assert analyst["final_text"].endswith("Shall I start?")
         handoff = next(e for e in first if e["type"] == "handoff")
-        assert handoff["to_agent"] == "analyst_lesson" and handoff["title"] == "Data analyst (lesson)"
+        assert handoff["to_agent"] == "analyst_lesson" and handoff["title"] == "Data analyst"
         assert "payload" not in handoff
 
         second = send("next, one step at a time")
