@@ -19,8 +19,11 @@ Three questions, drawn one after another in one chat. All three are here, whatev
 | | Question | Result | Steps | The whole lesson |
 | --- | --- | --- | --- | --- |
 | 1 | **Spider local299**, SQL: monthly totals of each bank customer's best 30-day average balance | **Wrong** | 7 | [notebook](assets/Spider_local299_lesson.ipynb) |
-| 2 | **Spider local017**, SQL: the year whose two most common accident causes differ from other years | Stopped by Russell before the explanation, so no answer | 0 | |
+| 2 | **Spider local017**, SQL: the year whose two most common accident causes differ from other years | Stopped, no answer | 0 | |
 | 3 | **DABStep 54** (easy), Python: the merchant with the highest total payment amount | **Right** | 4 | [notebook](assets/DABStep_54_lesson.ipynb) [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/xqzr2000/Russells_BaseAgent/blob/main/showcase/04-lessons/assets/DABStep_54_lesson.ipynb) |
+
+Russell stopped the second one on purpose, before the explanation: to show that a lesson can be stopped at any
+time, and because he had just shown a Spider question and wanted a DABStep one next. The draw stayed random.
 
 Jack appears at the start only: once the analyst has the chat, he draws the next question himself.
 The model is GPT-6 Luna. The two finished lessons cost about 2.4 cents in model use.
