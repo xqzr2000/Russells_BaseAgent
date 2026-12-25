@@ -78,7 +78,7 @@ Details: [Codespaces setup](docs/setup/codespaces.md) · [Colab T4 setup](docs/s
 |-- docs/                 Architecture, setup guides, and roadmap
 |-- skills/               Public skill playbooks
 |-- knowledge/            Private skills submodule
-|-- packages/             Reusable Docker sandbox runtime
+|-- packages/             Reusable Docker sandbox runtime and agentic browsing
 |-- docker/               Sandbox image definition
 |-- scripts/              Development and startup scripts
 |-- .devcontainer/        GitHub Codespaces setup

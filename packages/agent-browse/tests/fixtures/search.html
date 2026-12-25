@@ -1,0 +1,10 @@
+<!doctype html>
+<html><head><title>Search | Example Store</title></head>
+<body><main><h1>Search results</h1><p id="q"></p>
+<ol>
+<li><a href="https://reviews.example/acme-x1">Acme X1 review | Reviews Example</a></li>
+<li><a href="https://audio.example/acme-x1-test">Acme X1 tested | Audio Example</a></li>
+<li><a href="https://forum.example/t/acme-x1">Acme X1 owners thread | Forum Example</a></li>
+</ol>
+<script>document.getElementById('q').innerText = 'You searched for ' + new URLSearchParams(location.search).get('q');</script>
+</main></body></html>
