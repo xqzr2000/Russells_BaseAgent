@@ -9,7 +9,7 @@ submits. The benchmark's check then says right or wrong, on screen.
 
 Watch the 30-second video: Jack draws a question and the data analyst solves it.
 
-https://github.com/user-attachments/assets/85cbf800-5620-4aa4-88c7-8f37f54aef5c
+https://github.com/user-attachments/assets/d9613328-72e7-4948-95ee-43f4cce51b0d
 
 - A 30-second cut of all three questions, including the wrong answer.
 - Most steps are cut or go by quickly; the notebooks below hold the complete lessons.
