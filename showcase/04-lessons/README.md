@@ -7,7 +7,9 @@ Here you can watch him: Jack draws a benchmark question at random and hands the 
 analyst explains the question, solves it one step at a time, says what each result means, and
 submits. The benchmark's check then says right or wrong, on screen.
 
-[![Watch the 30-second video: Jack draws a question and the data analyst solves it](assets/Analyst_Demo_20261225.jpg)](assets/Analyst_Demo_20261225.mp4)
+Watch the 30-second video: Jack draws a question and the data analyst solves it.
+
+https://github.com/user-attachments/assets/85cbf800-5620-4aa4-88c7-8f37f54aef5c
 
 A 30-second cut of all three questions, including the wrong answer ([`Analyst_Demo_20261225.mp4`](assets/Analyst_Demo_20261225.mp4)).
 Most steps are cut or go by quickly; the notebooks below hold the complete lessons.
