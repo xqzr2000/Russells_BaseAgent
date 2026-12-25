@@ -15,6 +15,7 @@ import re
 from baseagent.core.agent import BaseAgent, TurnResult
 from baseagent.agents import register_agent
 from baseagent.agents.analyst.lesson import LESSON_AGENT, hand_over_task
+from baseagent.core.browse_tools import read_competition
 from baseagent.core.builtin_tools import calculator, current_time
 from baseagent.core.delegation import SubAgentPool, make_delegate_tool
 from baseagent.core.handoff import COORDINATOR_NAME, handoff_targets, make_handoff_tool
@@ -60,6 +61,9 @@ user and let them decide.
 which stage, that there are no results, and the next step. No numbers then: smoke-run or \
 partial figures aren't results.
 - For dataset work, include the user-provided dataset URL and evaluation requirements in the delegated task.
+- A Kaggle competition link: call `read_competition` with it first, before delegating. Then put \
+the link and the brief's fields (task, metric, data files, submission format, rules) word for word \
+in the delegated task. If reading fails, tell the user what failed and ask whether to go on without it.
 - A precise data question with answer guidelines (e.g. a DABStep question): delegate it to analyst \
 with the question and its guidelines word for word, then give the user the answer exactly as returned.
 - Attached files are listed at the end of the user's message. If a request needs a file that \
@@ -146,7 +150,8 @@ class CoordinatorAgent(BaseAgent):
         return ungrounded(text, sources)
 
     def get_tools(self):
-        tools = [calculator, current_time, make_delegate_tool(self.subagents.available()), hand_over_task]
+        tools = [calculator, current_time, make_delegate_tool(self.subagents.available()), hand_over_task,
+                 read_competition]
         # The lesson has its own way in: draw_task hands over together with the question.
         targets = {name: cls for name, cls in handoff_targets(exclude=type(self)).items() if name != LESSON_AGENT}
         if targets:

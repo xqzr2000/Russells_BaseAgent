@@ -17,6 +17,8 @@ else
 fi
 
 uv sync                          # Python deps (incl. the data science kernel's) into .venv
+# Chromium for Jack's read_competition (packages/agent-browse). --with-deps adds its system libraries.
+uv run python -m playwright install --with-deps chromium || echo "Installing Chromium failed; run 'uv run python -m playwright install --with-deps chromium' later."
 (cd web && npm ci)               # UI deps from web/package-lock.json
 if [ ! -f .env ] && [ -f .env.example ]; then cp .env.example .env; fi
 

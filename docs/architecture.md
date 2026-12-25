@@ -26,6 +26,7 @@ web/ (React chat room) ──HTTP + SSE──> server/ (FastAPI)
 | `src/baseagent/agents/` | Specialized agents, each a `BaseAgent` subclass registered with `@register_agent`. Small ones are a module; ones with their own machinery are a package |
 | `src/baseagent/server/` | The HTTP API: sessions, the SSE message stream, uploads and downloads, the chess board endpoints. In production (`make serve`) it also serves the built UI |
 | `src/baseagent/sandbox/` | A locked-down Docker runner for code (no network, read-only, tight limits), on top of [`packages/agent-sandbox-runtime`](../packages/agent-sandbox-runtime). Kept for the planned Claude Code sandbox |
+| `packages/agent-browse/` | Agentic browsing on public pages: a Playwright browser, a step-capped Pydantic AI loop on GPT-6, run logs and a fixed-page bench, moved from the Shopper. Jack's `read_competition` tool (`src/baseagent/core/browse_tools.py`) uses it to read a Kaggle competition into a brief |
 | `web/` | The chat room (React + Vite). It renders any agent's events, so a new agent needs no UI change |
 | `skills/` | Public `SKILL.md` playbooks (for example `general/tutor-explanations`) |
 | `knowledge/` | Private skills submodule (`jack-knows-it-all`) for the data scientist; empty for public users |
