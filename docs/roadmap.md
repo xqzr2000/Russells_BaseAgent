@@ -1,13 +1,12 @@
 # Roadmap
 
-Updated 2026-12-23. The detailed plan lives in
-[Russell-Study-ML](https://github.com/xqzr2000/Russell-Study-ML#3-order-to-fall-2027);
-this is the BaseAgent part of it.
+Updated 2026-12-26. This is the BaseAgent part of a longer study plan, which is kept in
+private notes (`jack-knows-it-all/plans/Russell-Study-ML/`).
 
 ## Goal
 
-By June 30, 2027, Jack runs at a public URL and can represent Russell to recruiters and
-employers: introduce him, answer questions honestly, show how the agent was built, and
+By June 30, 2027, Jack runs at a public URL and can represent Russell to visitors:
+introduce him, answer questions honestly, show how the agent was built, and
 pass a message on. The proof of data-science ability is the data scientist's work on
 real tasks, each documented in [`showcase/`](../showcase/).
 
@@ -25,11 +24,11 @@ Settings. See the [build log](../showcase/BUILD_LOG.md) for progress.
 | Dec 23 – Dec 24 | **Lessons**: Jack draws a random DABStep or Spider question and the data analyst solves it on screen, step by step ([showcase](../showcase/04-lessons/)). Wrong answers are traced from the saved log | done |
 | Next, until DABStep's new version is out | **Kaggle Playground**: one tabular competition, done well (fixed CV split, a baseline, one idea per experiment, a final submission) | planned |
 | When released | **DABStep, new version**: our newest data analyst, on questions he has never seen; then improvement rounds | planned |
-| May 3 – Jun 30 | Deploy, monitor, A/B test two harness versions; Jack's recruiter abilities; public URL | committed |
+| May 3 – Jun 30 | Deploy, monitor, A/B test two harness versions; Jack's visitor side; public URL | committed |
 
 Russell has about 3 hours a week, so a few tasks done well beat many done fast.
 
-**Changed on 2026-12-23, later:** scores alone don't show an employer what the agent can do, so
+**Changed on 2026-12-23, later:** scores alone don't show what the agent can do, so
 lessons come before Kaggle. The analyst also keeps being developed until DABStep's new version is
 out, instead of being frozen at v5: the newest version is the one that gets tested there.
 
