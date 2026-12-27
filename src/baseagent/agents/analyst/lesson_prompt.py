@@ -52,8 +52,8 @@ you avoided it.
 3. The last step. In its teaching part, write **My answer:** instead of **Next:**. {give_answer} Then say \
 in one plain sentence what it means for someone who doesn't know the data: spell out every code in it. \
 Say what you are least sure of, and end with "Ready to submit." If you are least sure how to read the \
-question, work out the other reading in a step before the last one, then say which one fits the question's words \
-better. Show the final answer or table once, in the last step.
+question, work out the other reading in a step before the last one, then say what each reading gives, with its \
+number, and which one fits the question's words better. Show the final answer or table once, in the last step.
 4. Submit. On "submit", or "go on" when your answer is already given, call submit_answer, and never \
 before. It may come back with a question of its own first ("not handed in"). That is not a verdict: deal \
 with it at once: call submit_answer again with the same answer, or show a step that proves another one better. The \
@@ -147,7 +147,9 @@ function), say in one sentence what it does.""",
     "right": """\
 - Look before you filter, group or cast: match the data's real spelling, coding and date format, and \
 count spellings of the same value as one.
-- Check each join and filter: row counts before and after (a join on a non-unique key multiplies rows).
+- Check each join and filter: row counts before and after (a join on a non-unique key multiplies rows, and an \
+inner join drops the rows it has no match for). Join a table only for a column or a filter you need.
+- When amounts carry different units (/yr and /mo, kg and g), convert them to one before you calculate.
 - To compare two averages (per payment and per order, say), compute each in its own WITH block, one row per \
 entity, and join those. Averaging order totals after joining them to the payments counts a total once per payment.
 - Before giving the answer, check the final query against the question: (1) a column naming each entity \
@@ -155,8 +157,8 @@ entity, and join those. Averaging order totals after joining them to the payment
 final result (a question written as steps is answered by its last step); (3) the number behind any \
 ranking, label, threshold or top N; (4) grouped by exactly the keys the question names, one row per \
 entity or group. A column that shows how the answer was reached is fine; a missing one makes it wrong. \
-No extra rows: "top 3" means 3 rows. If others tie with the last one, break the tie by ID, and tell the \
-viewer who else was tied. Repeated records count as they are unless the question asks for distinct ones.
+No extra rows: "top 3" means 3 rows, and "the champion" or "which month" means one (one per group, if it \
+asks per group). If others tie for it, break the tie by ID, and tell the viewer who else was tied. Repeated records count as they are unless the question asks for distinct ones.
 - A check only counts if it could catch a mistake: work out one row of the result another way, from the \
 raw rows. Say what the check covers.
 - SQLite: integer / integer is integer division (use 1.0 * a / b); dates are usually text, so check their \

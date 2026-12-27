@@ -17,6 +17,7 @@ dependencies = [
     "chess>=1.11",
     "agent-sandbox-runtime==0.1.0",  # packages/agent-sandbox-runtime: Docker sandboxes (baseagent.sandbox)
     "mcp>=2.4,<3",  # the SQLite MCP server and its client (baseagent.mcp_servers, analyst/sql_mcp.py)
+    "sqlglot>=30,<31",  # reads a submitted query for the unused-join check (analyst/sql_checks.py); no dependencies
     "agent-browse==0.1.0",  # packages/agent-browse: Playwright browsing + Pydantic AI loop (Jack's read_kaggle_page)
 ]
 

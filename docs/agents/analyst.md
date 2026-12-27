@@ -44,9 +44,9 @@ With `tools="sql"`:
 | Tool | What it does |
 | --- | --- |
 | `describe_table` | A table's columns (type, description), foreign keys and three sample rows, from the benchmark's schema files when it has them |
-| `profile_column` | One column's row, NULL and distinct counts, types, top 15 values, text formats (`I 2009` is `a 9999`) and spellings of the same value (equal ignoring case, spaces and a trailing slash: `/detail` and `/detail/`) |
+| `profile_column` | One column's row, NULL and distinct counts, types, top 15 values, text formats (`I 2009` is `a 9999`) and spellings of the same value (equal ignoring case, spaces and a trailing slash: `/detail` and `/detail/`), and amounts in different units (`₹30,147/mo` next to `₹4,65,001/yr`) |
 | `run_sql` | One read-only query; the model sees the first 200 rows and the total row count. Stopped after 30 s |
-| `submit_sql` | The final query and a summary; the query's output table is the answer |
+| `submit_sql` | The final query and a summary; the query's output table is the answer. When the question can be read two ways, also the other reading and its query (`other_reading`, `other_sql`) |
 
 The system prompt lists the database's tables by name only, so the agent decides which to
 describe. There is no schema search: Spider's largest database has 38 tables, and no dev miss
@@ -57,11 +57,22 @@ other database file (a held-out one) is reachable.
 `submit_sql` runs the query and refuses it every time it fails (a failing query can't be the
 answer), and once when it returns no rows or more than 1,000, or uses the real current date
 (`'now'`, `CURRENT_DATE`, `date()` with no date: the database is a snapshot), or leaves out a
-column the question names (the column check). If the column check itself fails, the answer
-goes through and is flagged. One refusal per question in all; submitting the same query again
+column the question names (the column check). Two more checks ask in the same way
+([`sql_checks.py`](../../src/baseagent/agents/analyst/sql_checks.py)):
+
+- **Mixed units:** the query calculates with a column that `profile_column` showed in several
+  units, and names none of them, or only strips them (`REPLACE(pay, '/mo', '')`).
+- **Unused join:** a joined table gives the query no column, and the result changes when that join
+  keeps every row. Many such joins are filters on purpose, so it asks rather than decides. It runs
+  up to three more queries, and none when the submitted one took over 10 seconds.
+
+If a check itself fails, the answer goes through and is flagged. One refusal per question in all; submitting the same query again
 is accepted and flagged. Before submitting, the prompt has the agent check the result: an
 entity column, every asked value, the number behind any ranking or label, and the question's
 grouping keys.
+
+The other reading never changes the answer or gets it refused. Its query is run too, so the reply
+shows the number it really gives, next to the answer's.
 
 The knowledge skills can be switched off with `use_skills=False` (the Spider v1 baseline) or
 limited to some areas with `skill_areas` (Spider v2 on: `["sql"]`, so the DABStep rule-table
