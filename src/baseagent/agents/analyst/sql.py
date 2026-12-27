@@ -21,6 +21,10 @@ Used with ``tools="sql"`` (``AnalystSettings``), first for Spider 2.0-Lite's SQL
     column records, is asked about once in the same way (``column_hints``). If the check itself
     fails, the submission goes through and is flagged: a broken check says nothing about the
     answer (Spider's final held-out run, where it blocked every answer on one database).
+  - the units check and the join check (2026-12-26, ``sql_checks.py``) ask in the same way.
+
+  A second way to read the question can come with the answer (``other_reading``, ``other_sql``):
+  its query is run too, and the reply shows both results. It never changes the answer.
 
 The connection can only read: the file is opened with ``mode=ro``, ``query_only`` is on, and
 an authorizer refuses ATTACH (which could open another database file, such as a held-out
@@ -39,6 +43,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from baseagent.agents.analyst.sql_checks import join_hints, mixed_units, units_hint, units_in, units_line
 from baseagent.core.tools import ToolContext, ToolError, ToolResult, tool
 
 if TYPE_CHECKING:
@@ -49,9 +54,12 @@ VIEW_ROWS = 200  # rows of a result the agent sees
 COUNT_LIMIT = 100_000  # rows counted past the view; more is reported as "more than"
 LARGE_ROWS = 1_000  # a submitted result this big is questioned once
 QUERY_SECONDS = 30.0
+FAST_SECONDS = 10.0  # submit_sql runs more queries (the join check) only after a query this fast
+SUBMIT_SECONDS = 5 * QUERY_SECONDS + 15  # the answer, the join check's three queries and the other reading
 CELL_CHARS = 80  # a long text cell is cut in what the agent sees (never in the answer)
 SAMPLE_ROWS = 3
 MIN_SUMMARY_CHARS = 20
+OTHER_ROWS = 5  # rows shown of the other reading's result
 PROFILE_TOP = 15  # most frequent values shown by profile_column
 PROFILE_PATTERNS = 8
 PROFILE_GROUPS = 10  # near-duplicate groups shown
@@ -573,6 +581,8 @@ def profile(path: Path, table: str, column: str, seconds: float = QUERY_SECONDS)
         lines.append(f"Text formats{partial} (9 = digit, a = letter): {len(shapes)}")
         lines.append(format_table(["format", "rows", "distinct", "example"],
                                   [[k, v[0], v[1], v[2]] for k, v in ordered[:PROFILE_PATTERNS]]))
+        if units := mixed_units(counts):
+            lines.append(units_line(units))
         groups = near_duplicates(counts)
         if groups:
             lines.append(f"Spellings of the same value{partial} (equal ignoring case, spaces and a "
@@ -630,8 +640,8 @@ async def run_sql(sql: str, ctx: ToolContext = None) -> ToolResult:
 async def profile_column(table: str, column: str, ctx: ToolContext = None) -> str:
     """Profile one column before you filter, group or cast on it: row, NULL and distinct
     counts, its types, the most frequent values, its text formats (to spot prefixes or mixed
-    date formats), and values that are spellings of the same thing (case, spaces, a trailing
-    slash). Several calls can go in one response.
+    date formats), amounts in different units, and values that are spellings of the same thing
+    (case, spaces, a trailing slash). Several calls can go in one response.
 
     Args:
         table: The table's name.
@@ -640,21 +650,46 @@ async def profile_column(table: str, column: str, ctx: ToolContext = None) -> st
     agent, db = _database(ctx)
     key, text = await db.profile_column(table, column)
     agent.state.setdefault("profiled", []).append(key)
+    if units := units_in(text):
+        agent.state.setdefault("units", {})[key] = units
     return text
 
 
-def submission_reply(sql: str, summary: str, result: QueryResult, flags: list[str]) -> str:
+async def run_other_reading(reading: str, sql: str, answer: QueryResult, db: Database | McpDatabase) -> dict[str, Any]:
+    """The other way to read the question, with what its own query really returns."""
+    other: dict[str, Any] = {"reading": reading.strip(), "sql": sql.strip(), "table": "", "note": ""}
+    if not sql.strip():
+        other["note"] = "Its result wasn't worked out."
+        return other
+    result = await db.query(sql)
+    if not result.ok:
+        other["note"] = "Its query failed, so there is no result to compare."
+    elif result.columns and (result.total, result.rows) == (answer.total, answer.rows):
+        other["note"] = "It gives the same result."
+    else:
+        other["note"] = f"Its result ({result.count_text()} row{'s' if result.total != 1 else ''}):"
+        other["table"] = format_table(result.columns, result.rows[:OTHER_ROWS])
+    return other
+
+
+def submission_reply(sql: str, summary: str, result: QueryResult, flags: list[str],
+                     other: dict[str, Any] | None = None) -> str:
     text = f"**Answer:** the result of this query ({result.count_text()} rows)\n\n```sql\n{sql.strip()}\n```"
     if result.rows:
         text += "\n\n" + format_table(result.columns, result.rows[:10])
     text += f"\n\n**How I got it:** {summary.strip()}"
+    if other:
+        text += f"\n\n**Another way to read the question:** {other['reading']} {other['note']}"
+        if other["table"]:
+            text += "\n\n" + other["table"]
     if flags:
         text += "\n\n_Not verified: " + "; ".join(flags) + "._"
     return text
 
 
-@tool(name="submit_sql", exclusive=True, timeout=QUERY_SECONDS + 15)
-async def submit_sql(sql: str, summary: str, ctx: ToolContext = None) -> ToolResult:
+@tool(name="submit_sql", exclusive=True, timeout=SUBMIT_SECONDS)
+async def submit_sql(sql: str, summary: str, other_reading: str = "", other_sql: str = "",
+                     ctx: ToolContext = None) -> ToolResult:
     """Give the final answer and end the question. The answer is the result of your query:
     it is run on the database, and its output table is what counts. Submit the query you
     checked with run_sql.
@@ -664,13 +699,19 @@ async def submit_sql(sql: str, summary: str, ctx: ToolContext = None) -> ToolRes
             asks for.
         summary: One to three sentences on how you got it: which tables, joins, filters and
             definitions. Required.
+        other_reading: Only when the question's wording really allows a second reading that would
+            change the answer: that reading, in one plain sentence. Otherwise leave it empty.
+        other_sql: The query for that second reading. It is run too, and its result is shown next to
+            the answer. It doesn't change the answer.
     """
     agent, db = _database(ctx)
     if len(summary.strip()) < MIN_SUMMARY_CHARS:
         raise ToolError("Give a summary of how you got the answer (one to three sentences).")
     if not sql.strip():
         raise ToolError("sql is empty.")
+    started = time.monotonic()
     result = await db.query(sql)
+    fast = time.monotonic() - started <= FAST_SECONDS
     if not result.ok:
         agent.state["sql_errors"] = agent.state.get("sql_errors", 0) + 1
         raise ToolError(f"Answer not accepted: the query failed ({result.error}). A query that "
@@ -689,37 +730,49 @@ async def submit_sql(sql: str, summary: str, ctx: ToolContext = None) -> ToolRes
                         "durations and 'recent' from its own dates (e.g. its latest date) or a "
                         "date the question gives")
     question = agent.state.get("question", "")
-    hints: list[str] = []
-    check_error = ""
-    if question:
+    flags: list[str] = []
+    asked: list[str] = []  # the checks that asked something: flagged when the answer is accepted
+    broken: list[str] = []
+    # The query ran, so a broken check must not block the answer: it is flagged instead.
+    try:
+        hints = column_hints(question, sql, await db.all_columns()) if question else []
+        problems += [hint + ". Check which column the question means" for hint in hints]
+        asked += ["column check"] if hints else []
+    except Exception as error:
+        broken.append(f"column check failed ({type(error).__name__})")
+    try:
+        code = sql_code(sql)
+        mixed = [h for c, units in agent.state.get("units", {}).items() if (h := units_hint(sql, code, c, units))]
+        problems += mixed
+        asked += ["mixed units"] if mixed else []
+    except Exception as error:
+        broken.append(f"units check failed ({type(error).__name__})")
+    if fast and "join" in sql.lower():
         try:
-            hints = column_hints(question, sql, await db.all_columns())
-        except Exception as error:  # the query ran: a broken check must not block the answer
-            check_error = type(error).__name__
-    for hint in hints:
-        problems.append(hint + ". Check which column the question means")
+            lost = await join_hints(sql, result, await db.all_columns(), db.query)
+            problems += lost
+            asked += ["unused join"] if lost else []
+        except Exception as error:
+            broken.append(f"join check failed ({type(error).__name__})")
     refusals = agent.state.get("refusals", 0)
     if problems and refusals == 0:
         agent.state["refusals"] = 1
         raise ToolError("Answer not accepted yet: " + "; ".join(problems) + ". If the result is "
                         "right as it is, submit the same query again and say why in the summary.")
-    flags = []
     if result.total == 0:
         flags.append("empty result")
     elif result.total > LARGE_ROWS or result.more:
         flags.append(f"large result ({result.count_text()} rows)")
     if uses_current_date(sql):
         flags.append("uses the current date")
-    if hints:
-        flags.append("column check")
-    if check_error:
-        flags.append(f"column check failed ({check_error})")
+    flags += asked + broken
+    other = await run_other_reading(other_reading, other_sql, result, db) if other_reading.strip() else None
     agent.state["submission"] = {
         "sql": sql.strip(), "summary": summary.strip(), "flags": flags, "refusals": refusals,
         "rows": result.total, "more_rows": result.more, "columns": result.columns,
-        "sql_errors": agent.state.get("sql_errors", 0),
+        "sql_errors": agent.state.get("sql_errors", 0), "other_reading": other,
     }
-    return ToolResult(submission_reply(sql, summary, result, flags), end_turn=True)
+    return ToolResult(submission_reply(sql, summary, result, flags, other), end_turn=True)
 
 
 SQL_TOOLS = [describe_table, profile_column, run_sql, submit_sql]

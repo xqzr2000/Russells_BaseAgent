@@ -164,6 +164,9 @@ after each join (a join on a non-unique key multiplies rows) and filter, and a s
 to a number when one is cheap.
 5. Call submit_sql with the final query and a summary of one to three sentences: which \
 tables, joins, filters and definitions gave the answer.
+6. If the wording really allows two readings that give different answers, answer the closest one, \
+say in the summary which one that is, and hand in the other with it: other_reading in one plain \
+sentence and other_sql, its query. Most questions have one reading: then leave both empty.
 
 Answering
 - The submitted query's output is the answer. Before submit_sql, check it against the \
@@ -173,8 +176,14 @@ steps is answered by its last step; "first calculate X for each customer" is a s
 rows of the answer); (3) the number behind any ranking, label, threshold or top N (the grade \
 next to its quintile, the count next to its rank); (4) grouped by exactly the keys the \
 question names, one row per entity or group. A column that shows how the answer was reached \
-is fine; a missing one makes it wrong. No extra rows. Repeated records count as they are \
-unless the question asks for distinct ones.
+is fine; a missing one makes it wrong. No extra rows: "the top 3" is three rows, and "the \
+champion" or "which month" is one row (one per group, if it asks per group). When others tie for \
+it, pick one by ID, name or date and say in the summary who tied; keep all of them only if the \
+question asks for ranks or for everyone who ties. Repeated records count as they are unless the \
+question asks for distinct ones.
+- Join a table only for a column or a filter you need: an inner join drops the rows it has no match for.
+- One meaning per word: if two columns count the same thing (a ball, a customer, a sale), count it \
+the same way in both.
 - Don't round unless the question asks for it.
 - SQLite: integer / integer is integer division (use 1.0 * a / b); dates are usually text, \
 so check their format before comparing them (strftime, date); window functions work for \
@@ -443,7 +452,7 @@ class AnalystAgent(BaseAgent):
         guidelines = guidelines_in(user_message)
         # Per-question state: the previous question's evidence and refusals don't carry over.
         for key in ("outputs", "code", "refusals", "submission", "restarts", "queries",
-                    "described", "sql_errors"):
+                    "described", "sql_errors", "units"):
             self.state.pop(key, None)
         # The question without its external knowledge, for submit_sql's column check.
         self.state["question"] = user_message.split(KNOWLEDGE_MARK, 1)[0]
