@@ -183,6 +183,7 @@ class Runner:
             "rows": sub["rows"] if sub else None, "flags": sub["flags"] if sub else [],
             "refusals": sub["refusals"] if sub else None,
             "other_reading": sub.get("other_reading") if sub else None,
+            "notes": sub.get("notes") if sub else None,
             "sql_errors": sub["sql_errors"] if sub else None,
             "tables_described": last["described"], "queries": last["queries"],
             "stop_reason": last["stop_reason"], "error": last["error"],

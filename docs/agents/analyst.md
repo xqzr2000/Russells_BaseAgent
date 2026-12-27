@@ -62,9 +62,13 @@ column the question names (the column check). Two more checks ask in the same wa
 
 - **Mixed units:** the query calculates with a column that `profile_column` showed in several
   units, and names none of them, or only strips them (`REPLACE(pay, '/mo', '')`).
-- **Unused join:** a joined table gives the query no column, and the result changes when that join
-  keeps every row. Many such joins are filters on purpose, so it asks rather than decides. It runs
-  up to three more queries, and none when the submitted one took over 10 seconds.
+- **Spellings counted apart:** the query groups by a column that `profile_column` showed with
+  several spellings of one value (`/detail` and `/detail/`), and never merges them.
+
+A joined table that gives the query no column is only noted. When the result changes if that join
+keeps every row, a line under the answer says how many rows there are with and without it, and in
+a lesson he tells the viewer. Many such joins are filters on purpose, so the query isn't sent back.
+This runs up to three more queries, and none when the submitted one took over 10 seconds.
 
 If a check itself fails, the answer goes through and is flagged. One refusal per question in all; submitting the same query again
 is accepted and flagged. Before submitting, the prompt has the agent check the result: an
