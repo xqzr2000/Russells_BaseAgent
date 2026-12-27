@@ -46,43 +46,9 @@ class DataScienceAgent(BaseAgent):
 | **Chess coach** | Say *teach me chess* for a guided board with Stockfish hints, or *let's play chess* to play as White | [chess coach](docs/agents/chess-coach.md) |
 | **General assistant** | The base agent with a calculator, a clock and notes, for testing the loop | |
 
-> Jack the coordinator is named after a Jack Russell Terrier.
+## See Jack in action. 
+
+> outdated demo, but the ideas stay.
 
 https://github.com/user-attachments/assets/57b80f7d-bdc9-4745-9fb1-bfad1a152d7d
 
-## Quick start
-
-1. Create a GitHub Codespace on this repo (the dev container installs everything).
-2. Add `OPENAI_API_KEY` as a Codespaces secret. Without it, the chat room runs on an offline model.
-3. Open the **Chat room** port (5173). Drag a CSV in and ask *do EDA on it*, or say *teach me chess*.
-
-With an API key, **Settings → Model** offers GPT-6 Luna (the low-cost default),
-GPT-6.2 Sol (everyday work), and GPT-6.2 Astra (the most capable).
-
-Details: [Codespaces setup](docs/setup/codespaces.md) · [Colab T4 setup](docs/setup/colab.md) · `make test` runs the offline tests.
-
-## Repo tree
-
-```text
-.
-|-- src/
-|   \-- baseagent/
-|       |-- core/         ReAct loop, model clients, tools, and memory
-|       |-- agents/       Jack, general assistant, chess coach, and data scientist
-|       |-- server/       FastAPI routes, chat sessions, and event streaming
-|       \-- sandbox/      Docker runner integration
-|-- web/                  React chat UI
-|-- tests/                Offline tests
-|-- evals/                Graders for agent runs
-|-- showcase/             Tasks, results, and build log
-|-- docs/                 Architecture, setup guides, and roadmap
-|-- skills/               Public skill playbooks
-|-- knowledge/            Private skills submodule
-|-- packages/             Reusable Docker sandbox runtime and agentic browsing
-|-- docker/               Sandbox image definition
-|-- scripts/              Development and startup scripts
-|-- .devcontainer/        GitHub Codespaces setup
-|-- Makefile              Development, test, and build commands
-\-- pyproject.toml        Python project metadata and dependencies
-```
-Start with [the architecture](docs/architecture.md), or build your own agent with [adding an agent](docs/adding-an-agent.md).
