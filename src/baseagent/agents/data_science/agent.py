@@ -21,6 +21,7 @@ from baseagent.core.events import Attachment
 from baseagent.agents.data_science.colab import (
     run_colab_notebook,
     save_colab_cell,
+    sign_in_missing,
     smoke_test_notebook,
     start_colab_notebook,
 )
@@ -50,6 +51,9 @@ general knowledge, not from a skill."""
 COLAB_WORDS = re.compile(r"\b(colab|t4|gpu|cuda)\b", re.IGNORECASE)
 LOCAL_COLAB_REPLY = ("This chat's notebook compute is Local CPU, so I can't run Colab here. Switch "
                      "Settings \u2192 Notebook compute to Colab T4 and send the task again. Nothing was run.")
+COLAB_SIGN_IN_REPLY = ("Colab isn't signed in on this machine, so nothing was run. In the terminal, run "
+                       "`make colab-login`, open the link it prints and paste the code back, then send the task "
+                       "again.")
 RUNTIME_NAMES = {"colab-t4": "Colab T4", "local": "Local CPU"}
 DATA_FILE = re.compile(r"[\w\-.]+\.(?:csv|tsv|txt|json|xlsx?|parquet)\b", re.IGNORECASE)
 
@@ -239,6 +243,11 @@ class DataScienceAgent(BaseAgent):
             # Card-CNN run 4: a Colab task in a Local CPU chat led to run_cell scaffolding,
             # kaggle.json advice and a claim that a notebook was ready.
             return await self.reply_without_model(user_message, LOCAL_COLAB_REPLY)
+        if runtime == "colab-t4" and not self.state.get("colab_signed_in"):
+            # Cards page test, 2026-12-26: a missing sign-in only showed after 278 s of drafting.
+            if await sign_in_missing():
+                return await self.reply_without_model(user_message, COLAB_SIGN_IN_REPLY)
+            self.state["colab_signed_in"] = True
         if seen and seen != runtime:
             # Card-CNN run 4: after a switch to Colab T4 the agent kept believing "Colab is off"
             # from its earlier tool errors, for five delegations.

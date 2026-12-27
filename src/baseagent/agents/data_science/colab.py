@@ -31,6 +31,7 @@ from baseagent.core.tools import ToolContext, ToolError, ToolResult, tool
 from baseagent.core.workspace import Workspace
 
 JOB_TIMEOUT = 900  # the notebook itself: uploads, execution and downloads
+SIGN_IN_TIMEOUT = 20  # seconds: the sign-in check before a Colab task
 START_TIMEOUT = 300  # Colab assigning a T4 runtime
 PREFLIGHT_TIMEOUT = 120  # the runtime answering the GPU check
 STOP_TIMEOUT = 30
@@ -208,17 +209,57 @@ def input_files(workspace: Workspace, inputs: list[str]) -> dict[str, Path]:
     return files
 
 
-async def cli(binary: str, directory: Path, name: str, action: str, *args: str) -> str:
-    """Run the CLI locally with bounded diagnostics and no interactive stdin."""
-    env = {key: value for key, value in os.environ.items() if key in {
+def cli_env() -> dict[str, str]:
+    """The environment the Colab CLI gets: the Google sign-in and the network, no API keys."""
+    return {key: value for key, value in os.environ.items() if key in {
         "HOME", "PATH", "CLOUDSDK_CONFIG", "GOOGLE_APPLICATION_CREDENTIALS",
         "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
         "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE",
     }}
+
+
+def is_sign_in_error(output: str) -> bool:
+    output = output.lower()
+    return any(word in output for word in ("credential", "unauthorized", "permission_denied", "insufficient scope"))
+
+
+async def sign_in_missing() -> bool:
+    """Whether Colab refuses this machine's Google sign-in (what ``make colab-check`` runs).
+
+    Only a clear refusal counts. No CLI, no answer in time or any other error returns False:
+    the check must not stop work it can't judge, and the Colab run reports its own errors.
+    """
+    binary = shutil.which("colab")
+    if not binary:
+        return False
+    try:
+        process = await asyncio.create_subprocess_exec(
+            binary, "--auth", "adc", "usage", env=cli_env(), stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+        )
+    except OSError:
+        return False
+    try:
+        output, _ = await asyncio.wait_for(process.communicate(), SIGN_IN_TIMEOUT)
+    except (TimeoutError, asyncio.CancelledError) as exc:
+        if process.returncode is None:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+        await process.wait()
+        if isinstance(exc, asyncio.CancelledError):
+            raise
+        return False
+    return bool(process.returncode) and is_sign_in_error(output.decode("utf-8", errors="replace"))
+
+
+async def cli(binary: str, directory: Path, name: str, action: str, *args: str) -> str:
+    """Run the CLI locally with bounded diagnostics and no interactive stdin."""
     try:
         process = await asyncio.create_subprocess_exec(
             binary, "--auth", "adc", action, "-s", name, *args,
-            cwd=directory, env=env, stdin=asyncio.subprocess.DEVNULL,
+            cwd=directory, env=cli_env(), stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
         )
     except OSError as exc:
@@ -241,8 +282,7 @@ async def cli(binary: str, directory: Path, name: str, action: str, *args: str) 
 
     output = tail.decode("utf-8", errors="replace")
     if status:
-        diagnostic = output.lower()
-        if any(word in diagnostic for word in ("credential", "unauthorized", "permission_denied", "insufficient scope")):
+        if is_sign_in_error(output):
             raise ToolError("Colab authentication failed. Configure Google Application Default Credentials "
                             "with the Colab scope, then run colab --auth adc usage.")
         if action == "new":

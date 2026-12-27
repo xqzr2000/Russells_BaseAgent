@@ -40,6 +40,12 @@ from pathlib import Path
 import nbformat
 
 mode = ROOT.joinpath("mode").read_text()
+if sys.argv[1:] == ["--auth", "adc", "usage"]:
+    if mode == "slow_usage":
+        time.sleep(60)
+    replies = {"signed_out": "Error: could not find default credentials", "usage_error": "Error: service unavailable"}
+    print(replies.get(mode, "Compute units: 0"))
+    sys.exit(1 if mode in replies else 0)
 auth, provider, command, option, name, *args = sys.argv[1:]
 assert (auth, provider, option) == ("--auth", "adc", "-s")
 with ROOT.joinpath("calls").open("a") as log:
@@ -82,6 +88,15 @@ elif command == "download":
 elif command == "stop":
     assert not args
 """
+
+
+@pytest.fixture(autouse=True)
+def no_real_sign_in_check(request, monkeypatch):
+    """Without the test CLI, the sign-in check would ask Google about this machine's account."""
+    if "fake_colab" not in request.fixturenames:
+        async def signed_in():
+            return False
+        monkeypatch.setattr("baseagent.agents.data_science.agent.sign_in_missing", signed_in)
 
 
 @pytest.fixture
@@ -672,7 +687,7 @@ def test_a_switch_to_colab_is_told_to_the_data_scientist(fake_colab, tmp_path):
         client.post(f"{route}/messages", json={"content": "EDA please."})
         client.patch(f"{route}/settings", json={"notebook_runtime": "colab-t4"})
         client.post(f"{route}/messages", json={"content": "Now train it on Colab."})
-    specialist_requests = [r for r in llm.requests if "data scientist" in json.dumps(r["messages"][0])]
+    specialist_requests = [r for r in llm.requests if "You are a data scientist" in json.dumps(r["messages"][0])]
     last_user = [m for m in specialist_requests[-1]["messages"] if m["role"] == "user"][-1]["content"]
     assert last_user.startswith("[Setting changed: this chat's notebook compute is now Colab T4.")
     first_user = [m for m in specialist_requests[0]["messages"] if m["role"] == "user"][-1]["content"]
@@ -727,3 +742,33 @@ def test_cell_output_keeps_mostly_the_end_and_checklist_cells_get_more_room():
     assert clip_cell_output("short", 10) == "short"
     assert checklist_cells(["cell 7 prints it", "Cell 3", "n/a: no test split"]) == {3, 7}
     assert checklist_cells(None) == set()
+
+
+def test_a_missing_colab_sign_in_is_said_before_any_work(fake_colab, tmp_path):
+    """Cards page test, 2026-12-26: it only showed after 278 seconds of drafting."""
+    (fake_colab / "mode").write_text("signed_out")
+    delegation = tool_call("delegate", {"agent": "data_science", "task": "Train on Colab."})
+    llm = ScriptedLLM([delegation, {"content": "Sign in first."},
+                       delegation, {"content": "Drafting now."}, {"content": "Under way."}])
+    app = create_app(llm=llm, log_dir=tmp_path / "runs", workspace_dir=tmp_path / "workspaces")
+    with TestClient(app) as client:
+        session = client.post("/api/sessions", json={"agent": "coordinator"}).json()
+        route = f"/api/sessions/{session['id']}"
+        client.patch(f"{route}/settings", json={"notebook_runtime": "colab-t4"})
+        first = client.post(f"{route}/messages", json={"content": "Train it on Colab."}).text
+        (fake_colab / "mode").write_text("ok")
+        second = client.post(f"{route}/messages", json={"content": "I've signed in. Again."}).text
+    assert "make colab-login" in first and "Drafting now." not in first  # no model call by the data scientist
+    assert "Drafting now." in second and "make colab-login" not in second.split("Drafting now.")[1]
+
+
+@pytest.mark.parametrize("mode", ["ok", "usage_error", "slow_usage"])
+async def test_only_a_clear_refusal_counts_as_signed_out(fake_colab, monkeypatch, mode):
+    monkeypatch.setattr(colab, "SIGN_IN_TIMEOUT", 0.5)
+    (fake_colab / "mode").write_text(mode)
+    assert await colab.sign_in_missing() is False
+
+
+async def test_no_colab_cli_does_not_block(monkeypatch):
+    monkeypatch.setattr(colab.shutil, "which", lambda name: None)
+    assert await colab.sign_in_missing() is False

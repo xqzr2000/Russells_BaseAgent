@@ -1,0 +1,15 @@
+<!doctype html>
+<html><head><title>Tabs | Example Competition</title></head>
+<body><main>
+<button id="data-tab" type="button">Data</button>
+<div id="panel"><p>Overview: predict which passengers survived.</p></div>
+</main>
+<script>
+// Like Kaggle's tabs: the URL changes at once, the new tab's text arrives a bit later.
+document.getElementById('data-tab').addEventListener('click', function () {
+  history.pushState({}, '', 'tabs.html?tab=data');
+  setTimeout(function () {
+    document.getElementById('panel').innerHTML = '<p>Data: 3 files, 93.08 kB in total.</p>';
+  }, 900);
+});
+</script></body></html>

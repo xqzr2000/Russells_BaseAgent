@@ -1,0 +1,11 @@
+<!doctype html>
+<html><head><title>Late | Example Competition</title></head>
+<body><div id="app"></div>
+<script>
+// Like Kaggle: nothing on screen until the app has loaded.
+setTimeout(function () {
+  document.getElementById('app').innerHTML =
+    '<main><h1>Example Competition</h1><p>Evaluation: submissions are scored on accuracy.</p>' +
+    '<a href="/product.html">Data</a></main>';
+}, 1200);
+</script></body></html>

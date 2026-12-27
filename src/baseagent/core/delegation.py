@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 DELEGATE_TIMEOUT = 2700.0  # a whole sub-agent run, not one call (Colab work: probe, smoke runs, 15-min run)
 INHERITED_SETTINGS = ("model", "reasoning_effort", "temperature", "notebook_runtime")
 MAX_DELEGATIONS_PER_TURN = 2  # per specialist, in one reply of the parent
+PROMPT_SHOWN_TURN = "prompt_shown_turn"  # state key: the reply in which a tool asked for the user's approval first
 
 DELEGATE_DESCRIPTION = """\
 Give a specialist a task and wait for its summary. It can't see this chat, so make the task \
@@ -116,6 +117,10 @@ async def delegate(agent: str, task: str, ctx: ToolContext) -> ToolResult:
         raise ToolError("This agent cannot delegate.")
     if not task.strip():
         raise ToolError("task is empty.")
+    if ctx.state.get(PROMPT_SHOWN_TURN) == ctx.turn:
+        raise ToolError("Not yet: you read a Kaggle page in this reply, so the user approves the task prompt "
+                        "first. Show them the full prompt and the choices you made, and ask. Delegate "
+                        "after they answer.")
     # Card-CNN run 4: Jack resent the same blocked task six times in one reply.
     counts = ctx.state.setdefault("delegations_this_turn", {})
     if counts.get("turn") != ctx.turn:
