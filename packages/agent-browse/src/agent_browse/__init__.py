@@ -2,8 +2,8 @@
 
 Moved from the Shopper (xqzr2000/Vibe_Coded_Shopper), where it was built and
 benchmarked. ``core`` is plain Python on Playwright; ``agent`` is the
-step-capped Pydantic AI loop; ``kaggle`` reads a competition into a
-``CompetitionBrief``; ``bench`` grades the loop on fixed public pages.
+step-capped Pydantic AI loop; ``kaggle`` reads a competition or a
+dataset page into a brief; ``bench`` grades the loop on fixed public pages.
 """
 
 import os

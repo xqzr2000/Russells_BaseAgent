@@ -1,7 +1,7 @@
 """Pydantic AI layer over the browser core: tools, a step-capped loop, and its run log.
 
 This is the thin framework layer over ``core``. It imports ``core``, ``runlog``
-and Pydantic AI, nothing from BaseAgent itself; BaseAgent's ``read_competition``
+and Pydantic AI, nothing from BaseAgent itself; BaseAgent's ``read_kaggle_page``
 tool calls it from outside.
 
 What the model sees:

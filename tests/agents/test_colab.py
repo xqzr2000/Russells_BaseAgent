@@ -672,7 +672,7 @@ def test_a_switch_to_colab_is_told_to_the_data_scientist(fake_colab, tmp_path):
         client.post(f"{route}/messages", json={"content": "EDA please."})
         client.patch(f"{route}/settings", json={"notebook_runtime": "colab-t4"})
         client.post(f"{route}/messages", json={"content": "Now train it on Colab."})
-    specialist_requests = [r for r in llm.requests if "data scientist" in json.dumps(r["messages"][0])]
+    specialist_requests = [r for r in llm.requests if "You are a data scientist" in json.dumps(r["messages"][0])]
     last_user = [m for m in specialist_requests[-1]["messages"] if m["role"] == "user"][-1]["content"]
     assert last_user.startswith("[Setting changed: this chat's notebook compute is now Colab T4.")
     first_user = [m for m in specialist_requests[0]["messages"] if m["role"] == "user"][-1]["content"]

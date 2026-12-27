@@ -6,10 +6,18 @@ Pydantic AI loop on GPT-6, a run log for every run, and a fixed-page bench.
 It was built and benchmarked in the Shopper (xqzr2000/Vibe_Coded_Shopper,
 PRs 2 to 9) and moved here for Jack.
 
-Jack uses it through one tool, `read_competition(url)`
-(`src/baseagent/core/browse_tools.py`): give him a Kaggle competition link and
-he reads its Overview, Data and Rules tabs into a `CompetitionBrief` (task,
-metric, data files, submission format, rules, sources) before delegating.
+Jack uses it through one tool, `read_kaggle_page(url)`
+(`src/baseagent/core/browse_tools.py`). Give him one Kaggle link:
+
+- a **competition**: he reads its Overview, Data and Rules tabs into a
+  `CompetitionBrief` (task, metric, data files, linked datasets, submission
+  format, rules, sources)
+- a **dataset**: he reads its page into a `DatasetBrief` (what it is, files,
+  splits, labels, format, licence, trained models that come with it, what the
+  page leaves unclear, sources)
+
+He then writes the data scientist's task prompt, lists the choices he made, and
+waits: `delegate` is refused until you answer.
 
 ## Run it in the Codespace
 
@@ -24,10 +32,20 @@ Then, with `OPENAI_API_KEY` set:
 ```bash
 uv run python -m agent_browse.bench --list     # the 9 tasks
 uv run python -m agent_browse.bench            # run them on GPT-6, pass or fail each
-uv run python -m agent_browse.kaggle https://www.kaggle.com/competitions/titanic
+uv run python -m agent_browse.kaggle https://www.kaggle.com/competitions/titanic   # or a dataset link
 uv run python -m agent_browse.traj runs/browse/$(date -u +%F)
-uv run python -m agent_browse.push_runs        # push today's runs to browse-runs/<date>
 ```
+
+Run logs hold the full text of the pages read, so push them to a private repo:
+
+```bash
+git remote add private https://github.com/xqzr2000/jack-knows-it-all   # once
+uv run python -m agent_browse.push_runs --remote private   # today's runs, to browse-runs/<date>
+```
+
+Kaggle's terms forbid crawling and scraping. Read one page you chose at a time; 8
+of the 9 bench tasks open Kaggle, so run single tasks (`--task`) rather than the
+whole bench.
 
 ## Settings
 

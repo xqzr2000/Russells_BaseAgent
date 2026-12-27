@@ -1,7 +1,10 @@
-"""The fixed-field Kaggle brief and the note argument, with a scripted model (no network)."""
+"""The fixed-field Kaggle briefs and the note argument, with a scripted model (no network)."""
 
 import asyncio
+import json
+from types import SimpleNamespace
 
+import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
@@ -74,7 +77,7 @@ def test_missing_fields_and_markdown():
 
 def test_the_command_refuses_pages_that_are_not_kaggle(capsys):
     assert kaggle.main(["https://example.com/competitions/x"]) == 2
-    assert "kaggle.com competition page" in capsys.readouterr().out
+    assert "kaggle.com competition page or dataset page" in capsys.readouterr().out
 
 
 def test_a_brief_without_sources_gets_the_pages_the_browser_opened(tmp_path):
@@ -100,3 +103,64 @@ def test_instructions_say_not_to_search_to_confirm_a_given_page():
     from agent_browse.agent import BROWSE_INSTRUCTIONS
 
     assert "Don't search the web to confirm what a page you were given already says." in BROWSE_INSTRUCTIONS
+
+
+CARDS = "https://www.kaggle.com/datasets/gpiosenka/cards-image-datasetclassification"
+
+
+@pytest.mark.parametrize("url, expected", [
+    ("https://www.kaggle.com/competitions/titanic/data", ("competition", "https://www.kaggle.com/competitions/titanic")),
+    ("https://kaggle.com/c/titanic", ("competition", "https://www.kaggle.com/competitions/titanic")),
+    (CARDS, ("dataset", CARDS)),
+    (f" {CARDS}/data?select=cards.csv#top ", ("dataset", CARDS)),
+])
+def test_competition_and_dataset_links_are_told_apart(url, expected):
+    assert kaggle.kaggle_page(url) == expected
+
+
+@pytest.mark.parametrize("url", ["https://www.kaggle.com/datasets", "https://www.kaggle.com/datasets/gpiosenka",
+                                 "https://www.kaggle.com/competitions", "https://www.kaggle.com/code/x/y",
+                                 "http://www.kaggle.com/datasets/x/y", "https://kaggle.com.evil.example/datasets/x/y",
+                                 "not a link"])
+def test_lists_and_other_pages_are_refused(url):
+    with pytest.raises(ValueError):
+        kaggle.kaggle_page(url)
+
+
+def test_a_dataset_page_gives_a_dataset_brief_in_one_step(tmp_path, monkeypatch):
+    monkeypatch.setenv("BROWSE_RUNS_DIR", str(tmp_path))
+    prompts = []
+
+    class DatasetPage(TabBrowser):
+        async def open(self, url):
+            return PageSnapshot(url=url, title="Cards", text="53 classes 7624 train, 265 test", total_text_chars=31)
+
+    def model(messages, info):
+        prompts.append(str(messages[0].parts[0].content))
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+            "dataset": "Cards", "about": "Photos of single cards", "files": ["train", "test", "cards.csv"],
+            "splits": "7624 train, 265 test", "labels": "53 classes",
+            "trained_models": ["53cards.h5: named 100.00"], "sources": [CARDS + "/data"]})])
+
+    client = SimpleNamespace(prices=lambda: (0.0, 0.0), provider=SimpleNamespace(name="test"), model="m",
+                             reasoning_effort=None, api_key="", pydantic_model=lambda: FunctionModel(model),
+                             pydantic_settings=lambda: None)
+    result, recorder = asyncio.run(kaggle.read_kaggle_page(
+        CARDS + "/data", client=client, step_cap=4, price_source="test", out=lambda text: None,
+        browser_factory=DatasetPage))
+    assert result.answered and len(prompts) == 1
+    assert prompts[0].startswith("Write a brief of this Kaggle dataset")
+    assert result.data["labels"] == "53 classes"
+    assert "- Trained models in the dataset:\n  - 53cards.h5: named 100.00" in result.summary
+    assert "- Licence: (not stated)" in result.summary
+    assert json.loads(recorder.path.read_text())["settings"]["page"] == "dataset"
+
+
+def test_missing_dataset_fields():
+    assert kaggle.DatasetBrief(dataset="X", about="").missing() == ["about", "files", "labels"]
+
+
+def test_a_linked_dataset_is_kept_in_the_competition_brief():
+    brief = kaggle.CompetitionBrief(competition="X", task="t", metric="m", linked_datasets=[CARDS])
+    assert f"- Linked datasets: {CARDS}\n" in brief.to_markdown()
+    assert "Linked datasets" not in kaggle.CompetitionBrief(competition="X", task="t", metric="m").to_markdown()

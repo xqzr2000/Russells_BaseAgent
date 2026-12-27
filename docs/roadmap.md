@@ -62,5 +62,5 @@ starts now with about 16 weeks instead of 9.
 
 ## Parked
 
-A chemistry-dataset challenge, Kaggle competitions, web browsing for Jack, a course-learning mode, Jack in
-3D, and the rest of the chess coach's plan ([chess coach](agents/chess-coach.md#not-built-yet)).
+A chemistry-dataset challenge, Kaggle competitions, open web browsing for Jack (he reads
+only the Kaggle page he is given), a course-learning mode, Jack in 3D, and the rest of the chess coach's plan ([chess coach](agents/chess-coach.md#not-built-yet)).
