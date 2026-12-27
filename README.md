@@ -46,7 +46,9 @@ class DataScienceAgent(BaseAgent):
 | **Chess coach** | Say *teach me chess* for a guided board with Stockfish hints, or *let's play chess* to play as White | [chess coach](docs/agents/chess-coach.md) |
 | **General assistant** | The base agent with a calculator, a clock and notes, for testing the loop | |
 
-## Jack the coordinator is named after a Jack Russell Terrier. See Jack in action.
+## See Jack in action. 
+
+> outdated demo, but the ideas stay.
 
 https://github.com/user-attachments/assets/57b80f7d-bdc9-4745-9fb1-bfad1a152d7d
 
