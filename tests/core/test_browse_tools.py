@@ -84,7 +84,13 @@ async def test_a_dataset_link_brings_its_download_link_and_the_rules_for_the_pro
     result = await read_kaggle_page.handler(url=CARDS + "/data", ctx=ctx)
     assert fake_read["url"] == CARDS + "/data"
     assert f"- Data: {CARDS} (keep this link in the prompt" in result.content
-    assert "it is checked, not trusted" in " ".join(result.content.split())
+    rules = " ".join(result.content.split())
+    assert "it is checked, not trusted" in rules
+    # First live run: the test images were to pick the model and then to score it.
+    assert "score it on the validation data first" in rules
+    assert "Only the chosen model is then tested, once, on the test data" in rules
+    # ... a rank-only model was named for a 53-class goal, and the page's pixel range was dropped.
+    assert "whose classes or target match the goal" in rules and "pixel range" in rules
     assert '"Choices I made"' in result.content
 
 

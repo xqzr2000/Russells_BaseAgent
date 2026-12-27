@@ -33,7 +33,8 @@ EDA cell, which is handy for checking the plumbing.
 
 Sign in once first: [Colab setup](../setup/colab.md). Then select **Colab T4** under
 **Settings → Notebook compute** (each new chat starts on Local CPU; a Colab task sent to a
-Local CPU chat gets a one-line answer saying so, and nothing runs), use a real chat model, and paste a public Kaggle dataset
+Local CPU chat gets a one-line answer saying so, and nothing runs; the same if the Google
+sign-in is missing), use a real chat model, and paste a public Kaggle dataset
 URL (or upload the data files) with the objective and the metric.
 
 1. **Look at the data.** `inspect_dataset` downloads the dataset in the Codespace (cached

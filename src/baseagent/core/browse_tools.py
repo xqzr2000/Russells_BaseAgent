@@ -35,10 +35,13 @@ The prompt covers:
 - Evaluation: the splits that come with the data, used as they are (if there are none, say how to \
 make them); every choice made on validation data; the test set used once, at the end; the metric.
 - Trained models that come with the data: reusing one is fine and often the sensible start, but it \
-is checked, not trusted. Name the file and ask the data scientist to test it on the test images or \
-rows first, to report the score measured there (never the one in a file name or on the page), and \
-to say that the test data may have been in its training data. Train a model if there is none, if \
-it won't load, scores poorly or is too large for the use, or if the user asked for training.
+is checked, not trusted. Name only a file whose classes or target match the goal, and leave out the \
+others, saying why. Pass on everything the brief says about its input (image size, pixel range, \
+scaling). Ask the data scientist to score it on the validation data first and to decide there: keep \
+it, or train one if it won't load, scores poorly or is too large for the use, or if the user asked \
+for training. Only the chosen model is then tested, once, on the test data. Report scores measured \
+here, never the one in a file name or on the page, and say that the validation and test data may \
+have been in its training data.
 - Time: a Colab T4 run, download included, takes at most 15 minutes.
 - Return: the executed notebook; for a model also its weights, a label map if it has classes, and \
 a predict() that works from those saved files alone.
