@@ -21,7 +21,8 @@ Used with ``tools="sql"`` (``AnalystSettings``), first for Spider 2.0-Lite's SQL
     column records, is asked about once in the same way (``column_hints``). If the check itself
     fails, the submission goes through and is flagged: a broken check says nothing about the
     answer (Spider's final held-out run, where it blocked every answer on one database).
-  - the units check and the join check (2026-12-26, ``sql_checks.py``) ask in the same way.
+  - the units check and the spelling check (2026-12-26, ``sql_checks.py``) ask in the same way.
+    The join check there only adds a note under the answer.
 
   A second way to read the question can come with the answer (``other_reading``, ``other_sql``):
   its query is run too, and the reply shows both results. It never changes the answer.
@@ -39,11 +40,13 @@ import json
 import re
 import sqlite3
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from baseagent.agents.analyst.sql_checks import join_hints, mixed_units, units_hint, units_in, units_line
+from baseagent.agents.analyst.sql_checks import (SPELLINGS_LINE, join_hints, mixed_units, spelling_hint,
+                                                 spellings_in, units_hint, units_in, units_line)
 from baseagent.core.tools import ToolContext, ToolError, ToolResult, tool
 
 if TYPE_CHECKING:
@@ -585,7 +588,7 @@ def profile(path: Path, table: str, column: str, seconds: float = QUERY_SECONDS)
             lines.append(units_line(units))
         groups = near_duplicates(counts)
         if groups:
-            lines.append(f"Spellings of the same value{partial} (equal ignoring case, spaces and a "
+            lines.append(f"{SPELLINGS_LINE}{partial} (equal ignoring case, spaces and a "
                          f"trailing slash): {len(groups)} group{'s' if len(groups) != 1 else ''}. "
                          "Decide whether each group is one thing before grouping or filtering on it.")
             for g in groups[:PROFILE_GROUPS]:
@@ -652,6 +655,8 @@ async def profile_column(table: str, column: str, ctx: ToolContext = None) -> st
     agent.state.setdefault("profiled", []).append(key)
     if units := units_in(text):
         agent.state.setdefault("units", {})[key] = units
+    if groups := spellings_in(text):
+        agent.state.setdefault("spellings", {})[key] = groups
     return text
 
 
@@ -673,7 +678,7 @@ async def run_other_reading(reading: str, sql: str, answer: QueryResult, db: Dat
 
 
 def submission_reply(sql: str, summary: str, result: QueryResult, flags: list[str],
-                     other: dict[str, Any] | None = None) -> str:
+                     other: dict[str, Any] | None = None, notes: Sequence[str] = ()) -> str:
     text = f"**Answer:** the result of this query ({result.count_text()} rows)\n\n```sql\n{sql.strip()}\n```"
     if result.rows:
         text += "\n\n" + format_table(result.columns, result.rows[:10])
@@ -682,6 +687,8 @@ def submission_reply(sql: str, summary: str, result: QueryResult, flags: list[st
         text += f"\n\n**Another way to read the question:** {other['reading']} {other['note']}"
         if other["table"]:
             text += "\n\n" + other["table"]
+    for note in notes:
+        text += f"\n\n**Note:** {note}"
     if flags:
         text += "\n\n_Not verified: " + "; ".join(flags) + "._"
     return text
@@ -747,13 +754,12 @@ async def submit_sql(sql: str, summary: str, other_reading: str = "", other_sql:
         asked += ["mixed units"] if mixed else []
     except Exception as error:
         broken.append(f"units check failed ({type(error).__name__})")
-    if fast and "join" in sql.lower():
-        try:
-            lost = await join_hints(sql, result, await db.all_columns(), db.query)
-            problems += lost
-            asked += ["unused join"] if lost else []
-        except Exception as error:
-            broken.append(f"join check failed ({type(error).__name__})")
+    try:
+        apart = [h for c, groups in agent.state.get("spellings", {}).items() if (h := spelling_hint(sql, c, groups))]
+        problems += apart
+        asked += ["spellings counted apart"] if apart else []
+    except Exception as error:
+        broken.append(f"spelling check failed ({type(error).__name__})")
     refusals = agent.state.get("refusals", 0)
     if problems and refusals == 0:
         agent.state["refusals"] = 1
@@ -765,14 +771,21 @@ async def submit_sql(sql: str, summary: str, other_reading: str = "", other_sql:
         flags.append(f"large result ({result.count_text()} rows)")
     if uses_current_date(sql):
         flags.append("uses the current date")
+    notes: list[str] = []  # for the reader; they never send the query back
+    if fast and "join" in sql.lower():
+        try:
+            notes = await join_hints(sql, result, await db.all_columns(), db.query)
+        except Exception as error:
+            broken.append(f"join check failed ({type(error).__name__})")
     flags += asked + broken
     other = await run_other_reading(other_reading, other_sql, result, db) if other_reading.strip() else None
     agent.state["submission"] = {
         "sql": sql.strip(), "summary": summary.strip(), "flags": flags, "refusals": refusals,
         "rows": result.total, "more_rows": result.more, "columns": result.columns,
         "sql_errors": agent.state.get("sql_errors", 0), "other_reading": other,
+        "notes": notes,
     }
-    return ToolResult(submission_reply(sql, summary, result, flags, other), end_turn=True)
+    return ToolResult(submission_reply(sql, summary, result, flags, other, notes), end_turn=True)
 
 
 SQL_TOOLS = [describe_table, profile_column, run_sql, submit_sql]

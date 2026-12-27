@@ -452,7 +452,7 @@ class AnalystAgent(BaseAgent):
         guidelines = guidelines_in(user_message)
         # Per-question state: the previous question's evidence and refusals don't carry over.
         for key in ("outputs", "code", "refusals", "submission", "restarts", "queries",
-                    "described", "sql_errors", "units"):
+                    "described", "sql_errors", "units", "spellings"):
             self.state.pop(key, None)
         # The question without its external knowledge, for submit_sql's column check.
         self.state["question"] = user_message.split(KNOWLEDGE_MARK, 1)[0]

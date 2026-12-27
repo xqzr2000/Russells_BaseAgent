@@ -1,6 +1,7 @@
-"""Two ``submit_sql`` checks for mistakes that look like a normal result.
+"""Three ``submit_sql`` checks for mistakes that look like a normal result.
 
-Both come from Spider's held-out questions that were never right in any run (2026-12-26):
+Two come from Spider's held-out questions that were never right in any run, the third from the
+dev round after them (2026-12-26):
 
 * **Mixed units** (local253): salaries stored as ``₹4,65,001/yr`` and ``₹30,147/mo`` were
   stripped to digits and averaged together. ``mixed_units`` finds number-like text with
@@ -8,10 +9,15 @@ Both come from Spider's held-out questions that were never right in any run (202
   calculates with the column and does nothing about the units.
 * **A join that only loses rows** (local025): a table was joined, none of its columns was used,
   and one match that isn't in it dropped out. ``join_hints`` runs the query again with that
-  join as a LEFT JOIN and asks when the result changes. Of 1,350 saved queries 28 have such a
-  join, so it rarely runs.
+  join as a LEFT JOIN and says so under the answer when the result changes. It is a note, not a
+  question: of 28 such joins in 1,350 saved queries 25 were in right answers, and the one time it
+  asked (local170, v5) the join was needed and a state got lost when the query was typed again.
+* **Spellings counted apart** (local330): ``/detail`` and ``/detail/`` were two rows, although
+  ``profile_column`` had shown them as one group. ``spelling_hint`` asks when the submitted query
+  groups by such a column and never merges its spellings.
 
-They only ask, through ``submit_sql``'s single refusal, and a check that can't judge says nothing.
+The units and spelling checks ask through ``submit_sql``'s single refusal. A check that can't
+judge says nothing.
 """
 
 from __future__ import annotations
@@ -109,6 +115,71 @@ def units_hint(sql: str, code: str, column: str, units: dict[str, int]) -> str:
             "in the summary why that isn't needed")
 
 
+# ---------------------------------------------------------------- spellings counted apart
+
+SPELLINGS_LINE = "Spellings of the same value"
+SPELLING = re.compile(r'("(?:[^"\\]|\\.)*") \([\d,]+\)')  # "/detail" (55), as profile_column lists them
+
+
+def spellings_in(text: str) -> list[list[str]]:
+    """The groups of spellings in a ``profile_column`` text (the ones it lists), or ``[]``."""
+    groups: list[list[str]] = []
+    _, found, rest = text.partition("\n" + SPELLINGS_LINE)
+    for line in rest.splitlines()[1:] if found else []:
+        if not line.startswith("- "):
+            break
+        if len(values := [json.loads(v) for v in SPELLING.findall(line)]) > 1:
+            groups.append(values)
+    return groups
+
+
+def spelling_hint(sql: str, column: str, groups: list[list[str]]) -> str:
+    """Why ``sql`` may count the spellings of ``column`` ("Table.column") apart, or "": it groups by
+    the bare column (or counts its distinct values), no function or CASE ever changes the column,
+    and no string in the query is one of the spellings."""
+    import sqlglot
+    from sqlglot import exp
+    from sqlglot.errors import SqlglotError
+
+    table, _, name = column.lower().partition(".")
+    if not groups or name not in sql.lower():
+        return ""
+    try:
+        tree = sqlglot.parse_one(sql, read="sqlite")
+    except (SqlglotError, RecursionError):
+        return ""
+    if table not in {t.name.lower() for t in tree.find_all(exp.Table)}:
+        return ""
+    spellings = {value for group in groups for value in group}
+    if any(literal.is_string and literal.this in spellings for literal in tree.find_all(exp.Literal)):
+        return ""
+    names = {name}  # the column, and what it is renamed to on the way (path AS page)
+    renamed = [(a.this.name.lower(), a.alias.lower()) for a in tree.find_all(exp.Alias) if isinstance(a.this, exp.Column)]
+    while more := {new for old, new in renamed if old in names} - names:
+        names |= more
+    keeps_spelling = (exp.AggFunc, exp.Coalesce, exp.Nullif, exp.Cast, exp.Length, exp.Connector)
+    counted = False
+    for node in tree.find_all(exp.Column):
+        if node.name.lower() not in names:
+            continue
+        parent = node.parent
+        if isinstance(parent, exp.Group) or isinstance(parent, exp.Distinct) and isinstance(parent.parent, exp.Count):
+            counted = True
+        elif isinstance(parent, (exp.Func, exp.Collate)) and not isinstance(parent, keeps_spelling):
+            return ""  # RTRIM(path, '/'), LOWER(name), CASE ...: the spellings were dealt with
+    for select in tree.find_all(exp.Select):  # GROUP BY 1
+        group = select.args.get("group")
+        for place in group.expressions if group else []:
+            if isinstance(place, exp.Literal) and not place.is_string and 0 < int(place.this) <= len(select.expressions):
+                shown = select.expressions[int(place.this) - 1].unalias()
+                counted |= isinstance(shown, exp.Column) and shown.name.lower() in names
+    if not counted:
+        return ""
+    example = " and ".join(json.dumps(v, ensure_ascii=False) for v in groups[0][:2])
+    return (f"the query counts the spellings of {column} apart (e.g. {example}). If they are one thing, merge them "
+            "before grouping; if they aren't, say why in the summary")
+
+
 # ---------------------------------------------------------------- joins that only lose rows
 
 def unused_joins(tree: Any, columns: dict[str, list[str]]) -> dict[str, list[Any]]:
@@ -153,7 +224,7 @@ def _differs(a: QueryResult, b: QueryResult) -> bool:
 
 async def join_hints(sql: str, result: QueryResult, columns: dict[str, list[str]],
                      query: Callable[[str], Awaitable[QueryResult]]) -> list[str]:
-    """What an unused join does to the result, as reasons to ask once. At most three more queries,
+    """What an unused join does to the result, as notes for the reader. At most three more queries,
     and none for a query without such a join."""
     import sqlglot
     from sqlglot.errors import SqlglotError
@@ -178,7 +249,7 @@ async def join_hints(sql: str, result: QueryResult, columns: dict[str, list[str]
             return hints
         change = (f"{result.count_text()} rows with it, {without.count_text()} without"
                   if result.total != without.total else "the same number of rows, but other values")
-        hints.append(f"the join to {table} gives no column the query uses, but it changes the result ({change}). "
-                     f"If {table} isn't meant as a filter, leave it out; if it is, say so in the summary")
+        hints.append(f"The query joins {table} without using any of its columns, and that changes the result "
+                     f"({change}). That is right if {table} is meant as a filter; if not, rows were lost.")
         break
     return hints

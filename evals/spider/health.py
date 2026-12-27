@@ -56,7 +56,8 @@ CHECKS = [
     ("current date", re.compile(r"the real current date")),
     ("column check", re.compile(r"the question (names|says) ")),
     ("mixed units", re.compile(r" mixes units \(")),
-    ("unused join", re.compile(r"gives no column the query uses")),
+    ("unused join", re.compile(r"gives no column the query uses")),  # v5 only: a note since then
+    ("spellings", re.compile(r"the query counts the spellings of ")),
 ]
 
 

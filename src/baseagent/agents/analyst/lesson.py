@@ -251,7 +251,8 @@ def not_seen() -> ToolError:
 def close_lesson(agent: AnalystLessonAgent, submission: dict[str, Any], verdict: Verdict, **shown: Any) -> ToolResult:
     agent.lesson.update(submission=submission, verdict={"status": verdict.status, "how": verdict.how})
     notebook = agent.notebook_attachment()
-    return ToolResult(f"Verdict: {VERDICTS[verdict.status]}. Checked by: {verdict.how}. Now close the lesson.",
+    notes = "".join(f" Tell the viewer this too: {note}" for note in submission.get("notes") or [])
+    return ToolResult(f"Verdict: {VERDICTS[verdict.status]}. Checked by: {verdict.how}.{notes} Now close the lesson.",
                       attachments=[card("verdict", status=verdict.status, how=verdict.how, **shown),
                                    *([notebook] if notebook else [])])
 

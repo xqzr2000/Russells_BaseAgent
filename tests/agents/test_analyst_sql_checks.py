@@ -1,16 +1,19 @@
-"""The mixed-units and unused-join checks, and the second reading shown with an answer."""
+"""The units and spelling checks, the note on an unused join, and the second reading shown with an answer."""
 
 from __future__ import annotations
 
 import sqlite3
+from types import SimpleNamespace
 
 import pytest
 
 from baseagent import ScriptedLLM
 from baseagent.agents.analyst import sql as sql_module
 from baseagent.agents.analyst.agent import AnalystAgent
+from baseagent.agents.analyst.lesson import close_lesson
 from baseagent.agents.analyst.sql import Database, sql_code
-from baseagent.agents.analyst.sql_checks import NO_UNIT, join_hints, mixed_units, units_hint, units_in, units_line
+from baseagent.agents.analyst.sql_checks import (NO_UNIT, join_hints, mixed_units, spelling_hint, spellings_in,
+                                                 units_hint, units_in, units_line)
 from baseagent.agents.analyst.sql_mcp import McpDatabase
 from baseagent.core.tools import ToolContext, ToolError
 from baseagent.core.workspace import Workspace
@@ -30,6 +33,8 @@ def db(tmp_path):
         INSERT INTO balls VALUES (1, 1, 4), (1, 2, 6), (2, 1, 1), (3, 1, 30);
         CREATE TABLE overs (match_id INTEGER, over_id INTEGER, bowler TEXT);
         INSERT INTO overs VALUES (1, 1, 'x'), (1, 2, 'y'), (2, 1, 'x'), (3, 1, 'z');
+        CREATE TABLE log (session TEXT, path TEXT);
+        INSERT INTO log VALUES ('a', '/detail'), ('a', '/detail/'), ('b', '/detail/'), ('b', '/');
     """)
     conn.commit()
     conn.close()
@@ -113,10 +118,11 @@ async def test_a_query_that_mixes_units_is_asked_about_once(tmp_path, db, throug
 async def test_units_seen_in_one_question_are_forgotten_in_the_next(tmp_path, db):
     agent = agent_for(tmp_path, db)
     await profile_salary(agent)
-    assert agent.state["units"]
+    await sql_module.profile_column.handler(table="log", column="path", ctx=ToolContext(agent, "c"))
+    assert agent.state["units"] and agent.state["spellings"]
     agent.llm = ScriptedLLM(["done"])
     await agent.run("Another question")
-    assert "units" not in agent.state
+    assert "units" not in agent.state and "spellings" not in agent.state
 
 
 # ---------------------------------------------------------------- joins that only lose rows
@@ -126,14 +132,16 @@ LOSES = ("SELECT o.bowler, SUM(b.runs) AS runs FROM balls b JOIN matches m ON m.
 
 
 @pytest.mark.parametrize("through_mcp", [False, True])
-async def test_a_join_that_only_loses_rows_is_asked_about_once(tmp_path, db, through_mcp):
+async def test_a_join_that_only_loses_rows_is_noted_and_never_sent_back(tmp_path, db, through_mcp):
     source = await McpDatabase(db).connect() if through_mcp else db
     try:
         agent = agent_for(tmp_path, source)
-        with pytest.raises(ToolError, match=r"join to matches gives no column.*2 rows with it, 3 without"):
-            await submit(agent, LOSES)
-        assert (await submit(agent, LOSES)).end_turn
-        assert agent.state["submission"]["flags"] == ["unused join"] and agent.state["submission"]["rows"] == 2
+        result = await submit(agent, LOSES)
+        assert result.end_turn and "**Note:** The query joins matches without using any" in result.content
+        assert "(2 rows with it, 3 without)" in result.content
+        submission = agent.state["submission"]
+        assert submission["rows"] == 2 and len(submission["notes"]) == 1
+        assert submission["flags"] == [] and submission["refusals"] == 0
     finally:
         if through_mcp:
             await source.close()
@@ -144,8 +152,7 @@ async def test_every_join_to_the_table_is_opened_together(tmp_path, db):
     sql = ("WITH a AS (SELECT b.match_id, SUM(b.runs) r FROM balls b JOIN matches m ON m.match_id = b.match_id "
            "GROUP BY 1), c AS (SELECT o.match_id, COUNT(*) n FROM overs o JOIN matches m USING (match_id) GROUP BY 1) "
            "SELECT a.match_id, a.r, c.n FROM a JOIN c ON c.match_id = a.match_id")
-    with pytest.raises(ToolError, match="2 rows with it, 3 without"):
-        await submit(agent_for(tmp_path, db), sql)
+    assert "(2 rows with it, 3 without)" in (await submit(agent_for(tmp_path, db), sql)).content
 
 
 @pytest.mark.parametrize("sql", [
@@ -158,8 +165,8 @@ async def test_every_join_to_the_table_is_opened_together(tmp_path, db):
     "SELECT SUM(b.runs) FROM balls b JOIN overs o ON o.match_id = b.match_id AND o.over_id = b.over_id",  # loses nothing
     "WITH m AS (SELECT match_id FROM matches) SELECT SUM(b.runs) FROM balls b JOIN m ON m.match_id = b.match_id",
 ])
-async def test_other_joins_pass(tmp_path, db, sql):
-    assert (await submit(agent_for(tmp_path, db), sql)).end_turn
+async def test_other_joins_get_no_note(tmp_path, db, sql):
+    assert "**Note:**" not in (await submit(agent_for(tmp_path, db), sql)).content
 
 
 async def test_a_query_the_parser_cannot_read_passes(db):
@@ -180,7 +187,62 @@ async def test_a_failing_join_check_lets_the_answer_through(tmp_path, db, monkey
 
 async def test_a_slow_query_is_not_run_again(tmp_path, db, monkeypatch):
     monkeypatch.setattr(sql_module, "FAST_SECONDS", -1.0)
-    assert (await submit(agent_for(tmp_path, db), LOSES)).end_turn
+    assert "**Note:**" not in (await submit(agent_for(tmp_path, db), LOSES)).content
+
+
+def test_a_lesson_tells_the_viewer_about_the_join():
+    agent = SimpleNamespace(lesson={}, notebook_attachment=lambda: None)
+    verdict = SimpleNamespace(status="right", how="the answer table")
+    assert "Tell the viewer this too: 2 rows with it." in close_lesson(agent, {"notes": ["2 rows with it."]}, verdict).content
+    assert "Tell the viewer" not in close_lesson(agent, {"answer": "NL"}, verdict).content
+
+
+# ---------------------------------------------------------------- spellings counted apart
+
+PATHS = [["/detail", "/detail/"]]
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT path, COUNT(*) FROM log GROUP BY path",
+    "SELECT path AS page, COUNT(*) FROM log GROUP BY 1",
+    "SELECT COUNT(DISTINCT path) FROM log",
+    "WITH p AS (SELECT session, l.path AS page FROM log l) SELECT page, COUNT(*) FROM p GROUP BY page",
+    "SELECT path, COUNT(*) FROM log WHERE COALESCE(path, '') <> '' GROUP BY path",  # changes no spelling
+])
+def test_spellings_counted_apart_are_noticed(sql):
+    assert "the spellings of log.path apart" in spelling_hint(sql, "log.path", PATHS)
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT RTRIM(path, '/') AS page, COUNT(*) FROM log GROUP BY page",
+    "SELECT CASE WHEN path <> '/' THEN RTRIM(path, '/') ELSE path END AS page, COUNT(*) FROM log GROUP BY 1",
+    "WITH p AS (SELECT path AS page FROM log) SELECT LOWER(page), COUNT(*) FROM p GROUP BY LOWER(page)",
+    "SELECT CASE path WHEN '/detail/' THEN '/detail' ELSE path END AS page, COUNT(*) FROM log GROUP BY 1",
+    "SELECT session, COUNT(path) FROM log GROUP BY session",  # not grouped by it
+    "SELECT path FROM log",
+    "SELECT path, COUNT(*) FROM other GROUP BY path",  # another table's column
+    "SELECT ((( FROM log GROUP BY path",
+])
+def test_other_queries_pass_the_spelling_check(sql):
+    assert spelling_hint(sql, "log.path", PATHS) == ""
+
+
+@pytest.mark.parametrize("through_mcp", [False, True])
+async def test_spellings_counted_apart_are_asked_about_once(tmp_path, db, through_mcp):
+    source = await McpDatabase(db).connect() if through_mcp else db
+    try:
+        agent = agent_for(tmp_path, source)
+        sql = "SELECT path, COUNT(DISTINCT session) FROM log GROUP BY path"
+        assert (await submit(agent, sql)).end_turn  # nothing profiled: nothing to ask
+        shown = await sql_module.profile_column.handler(table="log", column="path", ctx=ToolContext(agent, "c"))
+        assert spellings_in(shown if isinstance(shown, str) else shown.content) == [["/detail/", "/detail"]]
+        with pytest.raises(ToolError, match="the spellings of log.path apart"):
+            await submit(agent, sql)
+        assert (await submit(agent, sql)).end_turn
+        assert agent.state["submission"]["flags"] == ["spellings counted apart"]
+    finally:
+        if through_mcp:
+            await source.close()
 
 
 # ---------------------------------------------------------------- the other reading
