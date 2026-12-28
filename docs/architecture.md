@@ -67,7 +67,7 @@ only describes a symptom still finds the right skill.
   reasons from printed numbers, not from charts it can't see.
 - **Check before the expensive step.** A Colab draft must pass a CPU smoke run, unchanged,
   before it may run on the T4.
-- **Owner and visitor.** Paid compute and code execution are for the owner only; the
-  public will only talk to Jack (see [the roadmap](roadmap.md)).
+- **Owner and visitor.** Paid compute and code execution are for the owner only. If a live
+  Jack is ever hosted, visitors will only talk to Jack (see [the roadmap](roadmap.md)).
 
 To build your own agent, start with [adding an agent](adding-an-agent.md).

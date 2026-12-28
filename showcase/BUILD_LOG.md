@@ -2,6 +2,12 @@
 
 Newest first. Task entries link their folder; PR numbers link the code.
 
+## 2026-12-27 · Plan change: lab judgment next
+
+- The Kaggle Playground competition and the public launch are dropped. The next task teaches the analyst how
+  Russell judges laboratory data, and measures what that adds.
+- → [roadmap](../docs/roadmap.md)
+
 ## 2026-12-24 · Lessons recorded for the showcase
 
 - Three questions drawn one after another in one chat: Spider local299 (wrong), Spider local017 (stopped before
