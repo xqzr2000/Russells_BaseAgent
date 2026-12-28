@@ -1,14 +1,16 @@
 # Roadmap
 
-Updated 2026-12-26. This is the BaseAgent part of a longer study plan, which is kept in
+Updated 2026-12-27. This is the BaseAgent part of a longer study plan, which is kept in
 private notes (`jack-knows-it-all/plans/Russell-Study-ML/`).
 
 ## Goal
 
-By June 30, 2027, Jack runs at a public URL and can represent Russell to visitors:
-introduce him, answer questions honestly, show how the agent was built, and
-pass a message on. The proof of data-science ability is the data scientist's work on
-real tasks, each documented in [`showcase/`](../showcase/).
+Improve an agent in a way that can be measured, and put Russell's own data-science judgment
+into it. The proof is the work on real tasks, each documented in [`showcase/`](../showcase/).
+The aim is the experience of improving an agent, not a better agent than the ones on the market.
+
+BaseAgent runs in a Codespace or locally and has no public launch planned. Visitors get
+[Ask Jack](https://xqzr2000.github.io/ask-jack/), a static site of ready-made cards about the projects.
 
 BaseAgent uses only GPT-6 models: Luna by default, plus GPT-6.2 Sol and GPT-6.2 Astra in
 Settings. See the [build log](../showcase/BUILD_LOG.md) for progress.
@@ -22,11 +24,16 @@ Settings. See the [build log](../showcase/BUILD_LOG.md) for progress.
 | Dec 9 – Dec 13 | **DABStep**: a multi-step data-analysis benchmark over documents and tables. 51.1% → 79.3% (mean of two runs) over five versions ([showcase](../showcase/02-dabstep/)) | done |
 | Dec 14 – Dec 23 | **Spider 2.0-Lite**, SQLite part: text-to-SQL, with a held-out set of databases the agent never saw. Dev 78% → 89% over four versions; the gain is not shown to carry over to the new databases ([showcase](../showcase/03-spider/)) | done |
 | Dec 23 – Dec 24 | **Lessons**: Jack draws a random DABStep or Spider question and the data analyst solves it on screen, step by step ([showcase](../showcase/04-lessons/)). Wrong answers are traced from the saved log | done |
-| Next, until DABStep's new version is out | **Kaggle Playground**: one tabular competition, done well (fixed CV split, a baseline, one idea per experiment, a final submission) | planned |
+| Next | **Lab judgment**: questions about laboratory data where the right answer may be "check this first". Russell writes the questions and answers from public methods and his own judgment. The analyst answers them without and with skills written from that judgment, and some questions are held back until the end | planned |
 | When released | **DABStep, new version**: our newest data analyst, on questions he has never seen; then improvement rounds | planned |
-| May 3 – Jun 30 | Deploy, monitor, A/B test two harness versions; Jack's visitor side; public URL | committed |
+| No date | Hosting a live Jack on a cloud platform, as cloud learning | not scheduled |
 
-Russell has about 3 hours a week, so a few tasks done well beat many done fast.
+Russell has about 2 hours a week, so a few tasks done well beat many done fast.
+
+**Changed on 2026-12-27:** the Kaggle Playground competition is dropped. The card classifier already
+covers a Kaggle dataset, and another one would add little. The public launch is dropped too: a live agent
+takes minutes to answer and gives a visitor a lot to read, so Ask Jack shows ready-made cards instead.
+Jack's browsing stays as it is. No other agent's answers are used to test or improve this one.
 
 **Changed on 2026-12-23, later:** scores alone don't show what the agent can do, so
 lessons come before Kaggle. The analyst also keeps being developed until DABStep's new version is
@@ -56,8 +63,8 @@ starts now with about 16 weeks instead of 9.
 - **For the benchmarks:** a batch runner that runs the agent over many questions without
   supervision, a document-reading tool, read-only SQL tools behind an MCP server, answer
   checks, and failure reports. Each benchmark gets an `evals/` folder.
-- **For deployment:** visitor and owner modes (visitors only talk to Jack), cost limits,
-  prompt-injection tests, monitoring, and a measured A/B test.
+- **If a live Jack is ever hosted:** visitor and owner modes (visitors only talk to Jack), cost limits,
+  prompt-injection tests, and monitoring.
 - **Later:** a Claude Code sandbox for heavier coding, on the existing runner.
 
 ## Parked

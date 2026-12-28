@@ -29,8 +29,8 @@ a third delegation to the same specialist in one reply.
 Jack never runs code or reads data himself. The specialist's own summary stays in a
 collapsed tool panel the user may never open, so Jack's reply is what they read.
 
-## Coming next
+## Ask Jack
 
-Jack is meant to represent Russell to recruiters at a public URL: answer questions about
-him, match a job description, show the case studies in [`showcase/`](../../showcase/) and
-pass a message on. See [the roadmap](../roadmap.md).
+[Ask Jack](https://xqzr2000.github.io/ask-jack/) is a separate static site that shows Russell's projects
+as ready-made cards. It doesn't run this agent, and hosting a live Jack has no date. See
+[the roadmap](../roadmap.md).
