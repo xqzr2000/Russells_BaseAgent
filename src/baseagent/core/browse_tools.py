@@ -11,7 +11,7 @@ state), because a rule that is only written in a prompt gets skipped now and the
 
 Each run writes its own trajectory to ``runs/browse/<date>/`` (beside the chat
 logs), which ``python -m agent_browse.traj`` reports on and
-``python -m agent_browse.push_runs`` pushes for review.
+``devlog push`` sends to the private dev-log repo for review.
 """
 
 from __future__ import annotations

@@ -36,11 +36,11 @@ uv run python -m agent_browse.kaggle https://www.kaggle.com/competitions/titanic
 uv run python -m agent_browse.traj runs/browse/$(date -u +%F)
 ```
 
-Run logs hold the full text of the pages read, so push them to a private repo:
+Run logs hold the full text of the pages read, so they go to a private repo, with `devlog`
+(set up by `.devcontainer/`):
 
 ```bash
-git remote add private https://github.com/xqzr2000/jack-knows-it-all   # once
-uv run python -m agent_browse.push_runs --remote private   # today's runs, to browse-runs/<date>
+devlog push runs/browse/$(date -u +%F) --name "Kaggle briefs"
 ```
 
 Kaggle's terms forbid crawling and scraping. Read one page you chose at a time; 8
@@ -55,7 +55,7 @@ whole bench.
 | `BROWSE_MODEL` | `OPENAI_MODEL`, else `gpt-6-luna` | One of gpt-6-luna, gpt-6.2-sol, gpt-6.2-astra; anything else is refused |
 | `BROWSE_REASONING_EFFORT` | the model's default | Passed through as the Responses API's reasoning effort |
 | `BROWSE_STEPS` | `8` | Most model calls per run |
-| `BROWSE_RUNS_DIR` | `runs/browse` | Where run logs are written (gitignored; pushed with `push_runs`) |
+| `BROWSE_RUNS_DIR` | `runs/browse` | Where run logs are written (gitignored; pushed with `devlog push`) |
 
 ## What the browser will and won't do
 
@@ -64,7 +64,7 @@ only submits search boxes, opens only links it has seen on a page (or the page
 it was given), and starts each run with a fresh browser and no saved cookies.
 Pages that build themselves with JavaScript get up to 8 seconds to settle.
 Run logs never record environment variables, HTTP headers or keys, and
-`push_runs` refuses any file with key-like text.
+`devlog` removes any key-like text before a push.
 
 ## Tests
 

@@ -107,8 +107,8 @@ spider-traj:      ## a round's trajectory report: ROUND=v1 or RUNS="runs/spider/
 spider-compare:   ## round against round, question by question, with the noise threshold: A=v1 B=v2 [SPLIT=held_out]
 	uv run python evals/spider/rounds.py compare $(A) $(B) $(if $(filter held_out,$(SPLIT)),--held-out)
 
-spider-bundle:    ## copy a round into ../jack-knows-it-all (eval-runs/spider/<TAG>) on a branch and push it: TAG=v1 [REPO=... PUSH=0 SPLIT=held_out PARTIAL=1]
-	uv run python evals/spider/rounds.py bundle $(TAG) $(if $(filter held_out,$(SPLIT)),--held-out) $(if $(filter 1,$(PARTIAL)),--partial) $(if $(REPO),--repo $(REPO)) $(if $(filter 0,$(PUSH)),--no-push)
+spider-bundle:    ## copy a round and send it to the private dev-log repo: TAG=v1 [PUSH=0 SPLIT=held_out PARTIAL=1]
+	uv run python evals/spider/rounds.py bundle $(TAG) $(if $(filter held_out,$(SPLIT)),--held-out) $(if $(filter 1,$(PARTIAL)),--partial) $(if $(filter 0,$(PUSH)),--no-push)
 
 sandbox-images:   ## build the code runner's image (needs Docker)
 	docker build -t baseagent-runner:1 docker/runner

@@ -47,6 +47,7 @@ once after pulling.
 | `make test` | Offline Python tests (no API calls) |
 | `make typecheck` | TypeScript check for the UI |
 | `make knowledge` | Pull the latest private skills into `knowledge/` |
+| `devlog run -- <command>` | Run a command and send its output to the private `dev-log` repo |
 | `make eval-card` | Grade the newest card-classifier Colab run |
 | `make sandbox-images` / `make test-docker` | Build the code runner's image, and test it in real containers |
 | `make serve` | One port: the server also serves the built UI on 8000 |

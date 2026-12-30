@@ -3,7 +3,7 @@
 Each task starts from a public page, asks one question with a known answer and
 is graded pass or fail. Every run writes the usual run log, with a ``bench``
 block that holds the grade, so ``python -m agent_browse.traj`` and
-``python -m agent_browse.push_runs`` work on bench runs as on chat runs.
+``devlog push`` work on bench runs as on chat runs.
 
     python -m agent_browse.bench                 # all tasks
     python -m agent_browse.bench --task sklearn-rf-default

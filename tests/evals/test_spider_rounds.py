@@ -1,7 +1,7 @@
 """Spider rounds (evals/spider/rounds.py) and the trajectory report (evals/spider/trajectories.py) on
 fake run folders and a fake Spider2 folder: finding a round's runs, the report's sections, the
 held-out refusal until the set is spent, the noise threshold, the health summary, and the review
-bundle pushed to a local git remote.
+bundle handed to devlog.
 No network, no model.
 """
 
@@ -233,61 +233,63 @@ def git(*args: str, cwd: Path) -> str:
 
 
 @pytest.fixture
-def skills_repo(tmp_path: Path) -> Path:
-    remote = tmp_path / "jack-knows-it-all.git"
-    git("init", "--bare", "-b", "main", str(remote), cwd=tmp_path)
-    clone = tmp_path / "jack-knows-it-all"
-    git("clone", str(remote), str(clone), cwd=tmp_path)
-    git("config", "user.email", "t@example.com", cwd=clone)
-    git("config", "user.name", "t", cwd=clone)
-    (clone / "README.md").write_text("skills\n")
-    git("add", ".", cwd=clone)
-    git("commit", "-m", "start", cwd=clone)
-    git("push", "-u", "origin", "main", cwd=clone)
-    return clone
+def bundles(tmp_path: Path) -> Path:
+    return tmp_path / "bundles"
 
 
-def test_bundle_pushes_the_round_to_a_branch(runs: Path, spider2: Path, skills_repo: Path) -> None:
-    out = rounds.bundle("v1", skills_repo, push=True, spider2=spider2)
-    assert "Pushed" in out and "runs/spider-v1" in out
-    assert git("rev-parse", "--abbrev-ref", "HEAD", cwd=skills_repo).strip() == "main"  # left as it was
-    files = git("ls-tree", "-r", "--name-only", "origin/runs/spider-v1", cwd=skills_repo).split()
-    base = "eval-runs/spider/v1/"
-    assert base + "trajectories.md" in files and base + "round.json" in files
-    run = base + "v1-dev-20261217-0525/"
+def test_bundle_holds_the_round(runs: Path, spider2: Path, bundles: Path) -> None:
+    out = rounds.bundle("v1", push=False, spider2=spider2, bundles=bundles)
+    assert "Bundled round v1 (4 runs)" in out and "Health:" in out
+    files = {p.relative_to(bundles / "v1").as_posix() for p in (bundles / "v1").rglob("*") if p.is_file()}
+    assert {"trajectories.md", "round.json"} <= files
+    run = "v1-dev-20261217-0525/"
     for name in ("run.json", "summary.json", "results.jsonl", "scores.jsonl", "sql/local001.sql",
                  "exec_result/local001.csv"):
         assert run + name in files
     logs = sorted(f.rsplit("/", 1)[1] for f in files if f.startswith(run + "logs/"))
     assert logs == ["local002.1.json", "local003.1.json", "local004.1.json"]  # not local001: right in all 4
     assert not any("held_out" in f or "v10" in f for f in files)
-    record = json.loads(git("show", f"origin/runs/spider-v1:{base}round.json", cwd=skills_repo))
+    record = json.loads((bundles / "v1" / "round.json").read_text())
     assert record["pass_rate"] == {"local001": "4/4", "local002": "2/4", "local003": "0/4", "local004": "1/4"}
 
 
-def test_bundled_logs_leave_out_the_encrypted_reasoning(runs: Path, spider2: Path, skills_repo: Path) -> None:
+def test_bundle_is_handed_to_devlog(runs: Path, spider2: Path, bundles: Path, tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "bin").mkdir()
+    fake = tmp_path / "bin" / "devlog"
+    fake.write_text('#!/bin/sh\nfor a in "$@"; do echo "[$a]"; done\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"), prepend=":")
+    out = rounds.bundle("v1", spider2=spider2, bundles=bundles)
+    assert f"[push]\n[{bundles / 'v1'}]\n[--name]\n[Spider round v1]\n[--note]\n[4 dev runs, scores" in out
+
+
+def test_without_devlog_the_bundle_stays_and_says_how(runs: Path, spider2: Path, bundles: Path, monkeypatch) -> None:
+    monkeypatch.setattr(rounds.shutil, "which", lambda *a, **k: None)
+    out = rounds.bundle("v1", spider2=spider2, bundles=bundles)
+    assert "Not pushed: devlog is not installed" in out and (bundles / "v1" / "round.json").exists()
+
+
+def test_bundled_logs_leave_out_the_encrypted_reasoning(runs: Path, spider2: Path, bundles: Path) -> None:
     log = runs / "v1-dev-20261217-0525" / "logs" / "local003.1.json"
     data = json.loads(log.read_text())
     data["history"] = [{"role": "assistant", "content": "é", "response_items": [
         {"type": "reasoning", "id": "rs_1", "encrypted_content": "gAAAA"}]}]
     log.write_text(json.dumps(data))
-    rounds.bundle("v1", skills_repo, push=False, spider2=spider2)
-    kept = json.loads(git("show", "runs/spider-v1:eval-runs/spider/v1/v1-dev-20261217-0525/logs/local003.1.json",
-                          cwd=skills_repo))
+    rounds.bundle("v1", push=False, spider2=spider2, bundles=bundles)
+    kept = json.loads((bundles / "v1" / "v1-dev-20261217-0525" / "logs" / "local003.1.json").read_text(encoding="utf-8"))
     assert kept["events"] == data["events"]
     assert kept["history"][0]["response_items"] == [{"type": "reasoning", "id": "rs_1"}]
     assert "gAAAA" in log.read_text()  # the run's own log is untouched
 
 
-def test_bundle_takes_held_out_only_once_spent(runs: Path, spider2: Path, skills_repo: Path, tmp_path: Path,
+def test_bundle_takes_held_out_only_once_spent(runs: Path, spider2: Path, bundles: Path, tmp_path: Path,
                                                monkeypatch) -> None:
     monkeypatch.setattr(spider, "HELD_OUT", tmp_path / "held_out.json")
     with pytest.raises(SystemExit, match="not dev"):
-        rounds.bundle("v1", skills_repo, push=False, spider2=spider2, split="held_out")
+        rounds.bundle("v1", push=False, spider2=spider2, split="held_out", bundles=bundles)
     (tmp_path / "held_out.json").write_text('{"spent": "2026-12-21"}')
-    out = rounds.bundle("v1", skills_repo, push=False, spider2=spider2, split="held_out")
-    assert "runs/spider-v1-held-out" in out and "Health:" in out
-    record = json.loads(git("show", "runs/spider-v1-held-out:eval-runs/spider/v1-held-out/round.json", cwd=skills_repo))
+    rounds.bundle("v1", push=False, spider2=spider2, split="held_out", bundles=bundles)
+    record = json.loads((bundles / "v1-held-out" / "round.json").read_text())
     assert record["split"] == "held_out" and len(record["runs"]) == 1
 
 
@@ -360,18 +362,9 @@ def test_report_shows_the_health_first(runs: Path, spider2: Path) -> None:
     assert text.index("## Health") < text.index("## Runs")
 
 
-def test_bundle_refuses_the_knowledge_submodule_and_a_dirty_clone(runs: Path, spider2: Path, skills_repo: Path) -> None:
-    with pytest.raises(SystemExit, match="inside BaseAgent"):
-        rounds.bundle("v1", ROOT / "knowledge", push=False, spider2=spider2)
-    (skills_repo / "README.md").write_text("changed\n")
-    with pytest.raises(SystemExit, match="uncommitted"):
-        rounds.bundle("v1", skills_repo, push=False, spider2=spider2)
-
-
-def test_bundle_leaves_out_big_tables(runs: Path, spider2: Path, skills_repo: Path, monkeypatch) -> None:
+def test_bundle_leaves_out_big_tables(runs: Path, spider2: Path, bundles: Path, monkeypatch) -> None:
     monkeypatch.setattr(rounds, "MAX_TABLE_BYTES", 5)
-    out = rounds.bundle("v1", skills_repo, push=False, spider2=spider2)
-    assert "left out (too big)" in out
+    assert "left out (too big)" in rounds.bundle("v1", push=False, spider2=spider2, bundles=bundles)
 
 
 def test_check_finds_a_dirty_tree(tmp_path: Path, monkeypatch) -> None:
@@ -403,11 +396,10 @@ def test_condition_cols_read_like_the_evaluator() -> None:
     assert traj.condition_cols({}, 0, 1) == set()
 
 
-def test_a_failed_bundle_leaves_no_files(runs: Path, spider2: Path, skills_repo: Path, monkeypatch) -> None:
+def test_a_failed_bundle_leaves_no_files(runs: Path, spider2: Path, bundles: Path, monkeypatch) -> None:
     def broken(*args, **kwargs):
         raise TypeError("boom")
     monkeypatch.setattr(traj, "report", broken)
     with pytest.raises(TypeError):
-        rounds.bundle("v1", skills_repo, push=False, spider2=spider2)
-    assert git("status", "--porcelain", cwd=skills_repo) == ""
-    assert git("rev-parse", "--abbrev-ref", "HEAD", cwd=skills_repo).strip() == "main"
+        rounds.bundle("v1", push=False, spider2=spider2, bundles=bundles)
+    assert not (bundles / "v1").exists()

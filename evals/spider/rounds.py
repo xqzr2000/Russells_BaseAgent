@@ -3,7 +3,7 @@
     uv run python evals/spider/rounds.py check                 # before a round: clean tree, pinned skills, locked data
     uv run python evals/spider/rounds.py list v1               # the finished dev runs of round v1
     uv run python evals/spider/rounds.py compare v1 v2         # round against round, question by question
-    uv run python evals/spider/rounds.py bundle v1 [--repo ../jack-knows-it-all] [--no-push]
+    uv run python evals/spider/rounds.py bundle v1 [--no-push]
     uv run python evals/spider/rounds.py compare v1 final --held-out   # the held-out runs of two rounds
 
 **A round** is one version run several times on dev with nothing changed between the runs
@@ -22,14 +22,13 @@ comparison with one says so instead of calling every difference real. A Wilcoxon
 test on the per-question pass-rate changes is printed too. On held-out runs that aren't spent
 only totals and counts are printed, no question.
 
-**bundle** copies a round into the skills repo for review, as ``eval-runs/spider/<round>/``
-on a branch ``runs/spider-<round>``, and pushes it (Russell merges it like a PR). It holds
-the trajectory report, each run's small files (run.json, summary, results, scores, submitted
-SQL and tables) and the logs of the questions not right in every run, without the model's
-encrypted reasoning (a third of a log, and unreadable). The report's health summary covers all
-the logs. It is never written into BaseAgent's ``knowledge/`` submodule (that would move the
-skills a run records). A held-out round (``--held-out``) is taken only once the held-out set is
-spent (``held_out.json``), and goes into ``<round>-held-out/``.
+**bundle** copies a round into ``runs/spider-bundles/<round>/`` and sends it to the private
+dev-log repo with ``devlog push``, where it becomes one log of this project. It holds the
+trajectory report, each run's small files (run.json, summary, results, scores, submitted SQL and
+tables) and the logs of the questions not right in every run, without the model's encrypted
+reasoning (a third of a log, and unreadable). The report's health summary covers all the logs.
+A held-out round (``--held-out``) is taken only once the held-out set is spent
+(``held_out.json``), and goes into ``<round>-held-out/``.
 """
 
 from __future__ import annotations
@@ -50,8 +49,7 @@ import spider  # noqa: E402
 import trajectories as traj  # noqa: E402
 
 ROOT = HERE.parents[1]
-KNOWLEDGE_REPO = ROOT.parent / "jack-knows-it-all"
-BUNDLE_DIR = "eval-runs/spider"
+BUNDLES = ROOT / "runs" / "spider-bundles"  # not in runs/spider, where every folder is a run
 MAX_TABLE_BYTES = 1_000_000  # a submitted table bigger than this is left out of the bundle
 
 
@@ -233,69 +231,39 @@ def write_bundle(name: str, runs: list[traj.Run], dest: Path, spider2: Path) -> 
     return left_out
 
 
-def is_inside(path: Path, parent: Path) -> bool:
-    try:
-        path.resolve().relative_to(parent.resolve())
-        return True
-    except ValueError:
-        return False
+def send(folder: Path, title: str, note: str) -> str:
+    """Hand a bundle to devlog, which checks it for keys and pushes it to the dev-log repo."""
+    devlog = shutil.which("devlog") or shutil.which("devlog", path=str(Path.home() / ".local" / "bin"))
+    if not devlog:
+        return (f"Not pushed: devlog is not installed. Install it (evals/spider/README.md, Getting a round "
+                f"to review), then: devlog push {folder}")
+    done = subprocess.run([devlog, "push", str(folder), "--name", title, "--note", note], cwd=ROOT,
+                          capture_output=True, text=True)
+    return (done.stderr + done.stdout).strip()
 
 
-def bundle(name: str, repo: Path, push: bool = True, runs_root: Path | None = None,
-           spider2: Path | None = None, split: str = "dev", partial: bool = False) -> str:
-    """Bundle round ``name`` into ``repo`` on branch ``runs/spider-<name>``; push unless told not to."""
+def bundle(name: str, push: bool = True, runs_root: Path | None = None, spider2: Path | None = None,
+           split: str = "dev", partial: bool = False, bundles: Path | None = None) -> str:
+    """Bundle round ``name`` into ``runs/spider-bundles/``, and send it to dev-log unless told not to."""
     runs = load_round(name, runs_root, split, partial)
     traj.may_read(runs)
     if split != "dev":
         name = f"{name}-held-out"
-    if is_inside(repo, ROOT):
-        raise SystemExit(f"Refused: {repo} is inside BaseAgent (the knowledge/ submodule?). Use a separate "
-                         "clone: git clone https://github.com/xqzr2000/jack-knows-it-all ../jack-knows-it-all")
-    if not (repo / ".git").exists():
-        raise SystemExit(f"{repo} is not a git clone. Clone it: "
-                         f"git clone https://github.com/xqzr2000/jack-knows-it-all {repo}")
-    origin = git("remote", "get-url", "origin", cwd=repo).stdout.strip()
-    if "jack-knows-it-all" not in origin:
-        raise SystemExit(f"{repo} is a clone of {origin or '?'}, not jack-knows-it-all.")
-    if git("status", "--porcelain", cwd=repo).stdout.strip():
-        raise SystemExit(f"{repo} has uncommitted changes: commit or stash them first.")
-    branch = f"runs/spider-{name}"
-    start = git("rev-parse", "--abbrev-ref", "HEAD", cwd=repo).stdout.strip() or "main"
-    fetched = git("fetch", "origin", "main", cwd=repo)
-    base = "origin/main" if fetched.returncode == 0 else "HEAD"
-    made = git("checkout", "-B", branch, base, cwd=repo)
-    if made.returncode != 0:
-        raise SystemExit(f"Couldn't make branch {branch}: {made.stderr.strip()}")
+    dest = (bundles or BUNDLES) / name
+    if dest.exists():
+        shutil.rmtree(dest)  # a re-bundle of the same round replaces it
     try:
-        dest = repo / BUNDLE_DIR / name
-        if dest.exists():
-            shutil.rmtree(dest)  # a re-bundle of the same round replaces it on this branch
-        try:
-            left_out = write_bundle(name, runs, dest, spider2 or spider.SPIDER2)
-        except BaseException:
-            shutil.rmtree(dest, ignore_errors=True)  # no half-written bundle left in the clone
-            raise
-        git("add", BUNDLE_DIR, cwd=repo)
-        scores = ", ".join(str(r.score) for r in runs)
-        message = f"Spider round {name}: {len(runs)} {split.replace('_', '-')} runs (scores {scores})"
-        committed = git("commit", "-m", message, cwd=repo)
-        if committed.returncode != 0 and "nothing to commit" not in committed.stdout + committed.stderr:
-            raise SystemExit(f"Commit failed: {committed.stderr.strip() or committed.stdout.strip()}")
-        lines = [f"Bundled round {name} ({len(runs)} runs) into {dest} on branch {branch}.",
-                 health.verdict(health.health(runs))]
-        lines += [f"  left out (too big): {x}" for x in left_out]
-        if push:
-            pushed = git("push", "-u", "origin", branch, "--force-with-lease", cwd=repo)
-            if pushed.returncode != 0:
-                lines.append("Push failed:\n  " + pushed.stderr.strip().replace("\n", "\n  ") +
-                             "\nIf it is a permission error, the Codespace's token may only read jack-knows-it-all: "
-                             "see evals/spider/README.md (Pushing a round). The commit is kept on "
-                             f"{branch}; push it with: git -C {repo} push -u origin {branch}")
-            else:
-                lines.append(f"Pushed. Open the PR: https://github.com/xqzr2000/jack-knows-it-all/compare/main...{branch}?expand=1")
-        return "\n".join(lines)
-    finally:
-        git("checkout", start, cwd=repo)
+        left_out = write_bundle(name, runs, dest, spider2 or spider.SPIDER2)
+    except BaseException:
+        shutil.rmtree(dest, ignore_errors=True)  # no half-written bundle left behind
+        raise
+    scores = ", ".join(str(r.score) for r in runs)
+    lines = [f"Bundled round {name} ({len(runs)} runs) into {dest}.", health.verdict(health.health(runs))]
+    lines += [f"  left out (too big): {x}" for x in left_out]
+    if push:
+        lines.append(send(dest, f"Spider round {name}",
+                          f"{len(runs)} {split.replace('_', '-')} runs, scores {scores}"))
+    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------- command line
@@ -309,9 +277,8 @@ def main(argv: list[str] | None = None) -> int:
     p_cmp = sub.add_parser("compare", help="round A against round B, question by question")
     p_cmp.add_argument("a")
     p_cmp.add_argument("b")
-    p_bun = sub.add_parser("bundle", help="copy a round into jack-knows-it-all for review and push it")
+    p_bun = sub.add_parser("bundle", help="copy a round and send it to dev-log for review")
     p_bun.add_argument("name")
-    p_bun.add_argument("--repo", type=Path, default=KNOWLEDGE_REPO)
     p_bun.add_argument("--no-push", action="store_true")
     for p in (p_list, p_cmp, p_bun):
         p.add_argument("--held-out", action="store_true", help="the held-out runs instead of the dev runs")
@@ -336,7 +303,7 @@ def main(argv: list[str] | None = None) -> int:
         print(compare_text(args.a, args.b, compare(load_round(args.a, split=split), load_round(args.b, split=split)),
                            details=split == "dev" or bool(spider.held_out_spent())))
         return 0
-    print(bundle(args.name, args.repo.resolve(), push=not args.no_push, split=split, partial=args.partial))
+    print(bundle(args.name, push=not args.no_push, split=split, partial=args.partial))
     return 0
 
 

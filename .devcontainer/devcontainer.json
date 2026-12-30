@@ -6,7 +6,7 @@
     "ghcr.io/devcontainers/features/node:1": { "version": "22" },
     // Docker for the code runner's sandboxes (and the planned Claude Code sandbox).
     "ghcr.io/devcontainers/features/docker-in-docker:4": {},
-    // gh, for pushing Spider rounds with your own sign-in (evals/spider/README.md).
+    // gh, for GitHub from the terminal.
     "ghcr.io/devcontainers/features/github-cli:1": {}
   },
   "containerEnv": {
@@ -36,12 +36,12 @@
   "postStartCommand": "bash scripts/background.sh start --auto",
   "postAttachCommand": "echo 'The chat room starts by itself: open the Chat room port (5173). Logs: make dev-log. Run in this terminal instead: make dev.'",
   "customizations": {
-    // Access to the private skills repo: read for the knowledge/ submodule, write for
-    // `make spider-bundle` (it pushes a round's runs to a branch for review). Applies only to
-    // codespaces created after this is committed; GitHub asks you to authorize it then.
+    // The private repos: read the skills (the knowledge/ submodule), write run logs (devlog).
+    // Applies only to codespaces created after this is committed; GitHub asks you to authorize it then.
     "codespaces": {
       "repositories": {
-        "xqzr2000/jack-knows-it-all": { "permissions": { "contents": "write" } }
+        "xqzr2000/jack-knows-it-all": { "permissions": { "contents": "read" } },
+        "xqzr2000/dev-log": { "permissions": { "contents": "write" } }
       }
     },
     "vscode": {

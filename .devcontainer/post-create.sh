@@ -16,6 +16,16 @@ else
   echo "Knowledge skills not available (no access to xqzr2000/jack-knows-it-all); continuing without them."
 fi
 
+# devlog sends run logs to the private dev-log repo. Optional: without access everything else still works.
+# https://github.com/xqzr2000/dev-log
+rm -rf /tmp/dev-log
+if GIT_TERMINAL_PROMPT=0 git clone --quiet --depth 1 --filter=blob:none --sparse https://github.com/xqzr2000/dev-log /tmp/dev-log 2>/dev/null \
+    && git -C /tmp/dev-log sparse-checkout set tool 2>/dev/null && bash /tmp/dev-log/tool/install.sh; then
+  :
+else
+  echo "devlog not available (no access to xqzr2000/dev-log); continuing without it."
+fi
+
 uv sync                          # Python deps (incl. the data science kernel's) into .venv
 # Chromium for Jack's read_competition (packages/agent-browse). --with-deps adds its system libraries.
 uv run python -m playwright install --with-deps chromium || echo "Installing Chromium failed; run 'uv run python -m playwright install --with-deps chromium' later."

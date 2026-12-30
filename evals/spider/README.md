@@ -117,13 +117,12 @@ no reading changed. With a single run the noise is unknown, and it says so. A ch
 beyond noise when it is more than twice the standard error of the difference. The questions
 that moved, and a Wilcoxon test on their pass-rate changes, are printed with it.
 
-**Getting a round to review.** `spider-bundle` copies the round into a separate clone of the
-skills repo, `../jack-knows-it-all` (never BaseAgent's `knowledge/` submodule: that would move
-the skills commit a run records), as `eval-runs/spider/<round>/` on a branch
-`runs/spider-<round>`, and pushes it; merge it like a PR. It holds the trajectory report,
-`round.json`, each run's small files and submitted tables (one over 1 MB is left out) and the
-logs of the questions not right in every run, without the model's encrypted reasoning (a third of
-a log, and unreadable). No databases.
+**Getting a round to review.** `spider-bundle` copies the round into `runs/spider-bundles/<round>/`
+and sends it to the private `dev-log` repo with `devlog push`, as one log under
+`logs/russells_baseagent/`. It holds the trajectory report, `round.json`, each run's small files and
+submitted tables (one over 1 MB is left out) and the logs of the questions not right in every run,
+without the model's encrypted reasoning (a third of a log, and unreadable). No databases. `devlog`
+checks it for keys first. If a push fails, the round waits on the machine: `devlog send` tries again.
 
 **Held-out runs** stay out until the set is spent. That is recorded in
 [`held_out.json`](held_out.json), a committed file, so opening held-out is a reviewed decision
@@ -132,7 +131,7 @@ and not a flag on a command. Then the same commands take `SPLIT=held_out`:
 ```bash
 make spider-health ROUND=final SPLIT=held_out                 # allowed before too: counts only
 make spider-compare A=v1 B=final SPLIT=held_out               # allowed before too: totals only
-make spider-bundle TAG=final SPLIT=held_out                   # -> eval-runs/spider/final-held-out/
+make spider-bundle TAG=final SPLIT=held_out                   # -> dev-log, as "Spider round final-held-out"
 make spider-bundle TAG=fix SPLIT=held_out PARTIAL=1           # a rerun of some questions only
 ```
 
@@ -152,16 +151,8 @@ the server's JSON, so the agent sees the same text as without MCP
 (`tests/agents/test_analyst_sql_mcp.py` checks every tool both ways). `run.json` records
 `sql_backend`; the scorer still re-runs the submitted SQL directly for the CSV it scores.
 
-### Pushing a round
+### Setting up `devlog`
 
-The Codespace's own token (`GITHUB_TOKEN`) may only *read* jack-knows-it-all
-(`.devcontainer/devcontainer.json`). Codespaces made after the change to `write` ask for write
-access when they are created. In an older Codespace, if the push is refused, sign in once with
-your own account and push without the Codespace's token:
-
-```bash
-git clone https://github.com/xqzr2000/jack-knows-it-all ../jack-knows-it-all   # once
-env -u GITHUB_TOKEN gh auth login                # once per Codespace (gh ignores its store while GITHUB_TOKEN is set)
-env -u GITHUB_TOKEN gh auth setup-git            # git then asks gh for github.com credentials
-env -u GITHUB_TOKEN make spider-bundle TAG=v1    # bundle and push
-```
+New Codespaces install it by themselves and may write to `dev-log` (`.devcontainer/`). GitHub asks you
+to authorize that when the Codespace is created. A Codespace made before this change can't push there:
+make a new one. Check the setup with `devlog status`.
